@@ -331,6 +331,8 @@ class RadioController extends ChangeNotifier {
   int get caller => _voice?.rxSource ?? 0;
   int get losses => _voice?.losses ?? 0;
   int get delivered => _voice?.delivered ?? 0;
+  int get voiceSent => _voice?.sent ?? 0;
+  int get voiceReceived => _voice?.received ?? 0;
 
   Future<void> startNetwork(
     RadioAccount config,

@@ -155,7 +155,7 @@ class PairPage extends StatelessWidget {
           ),
           const SizedBox(height: 13),
           const Caption(
-            'Requiere Rosa 1.47r o una versión compatible.',
+            'Para voz DMR usa Rosa 1.47s o posterior. Para control y canales basta la 1.47r.',
             center: true,
           ),
         ],

@@ -1,6 +1,6 @@
 # Rosa Link
 
-Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app usa el protocolo de **Rosa Link** del firmware Rosa. Requiere una versión compatible de la radio, probada a partir de la 1.47r. La aplicación no contiene firmware, perfiles ni credenciales.
+Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app usa el protocolo de **Rosa Link** del firmware Rosa. Requiere una versión compatible de la radio, probada a partir de la 1.47r. Para voz DMR en módulos Bluetooth de 9600 baudios usa Rosa 1.47s o posterior. Las versiones anteriores pueden perder bloques al mantener el PTT. La aplicación no contiene firmware, perfiles ni credenciales.
 
 ## Primer enlace
 

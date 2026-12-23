@@ -578,10 +578,18 @@ class _OnAir extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Caption('${a.server}  ·  ID ${a.terminal}'),
-        if (app.delivered > 0)
+        if (app.delivered > 0) ...[
+          const SizedBox(height: 6),
           Caption(
-            'Bloques de voz  ${app.delivered}   ·   Ausentes  ${app.losses}',
+            'Bloques de voz  ·  Enviados ${app.voiceSent}  ·  Recibidos ${app.voiceReceived}',
+            center: true,
           ),
+          Caption(
+            'Ausentes  ${app.losses}',
+            center: true,
+            tone: app.losses > 0 ? c.ink : c.ok,
+          ),
+        ],
       ],
     );
   }

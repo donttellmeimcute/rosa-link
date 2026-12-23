@@ -54,10 +54,16 @@ class VoiceBridge {
       _sent = 0;
   int _rxSource = 0, _lastStream = 0, _lastStop = -2000;
   int get rxSource => _rxSource;
-  bool _closing = false, _off = false;
+  bool _closing = false, _off = false, _started = false;
+  // BLE notifications from the UART can contain several 60 ms blocks
+  // together. Use a short, bounded reserve before releasing the first
+  // frame. The radio has only 80 ms of initial DAC audio on this path.
+  static const _period = 60, _returnReserve = 300, _micReserve = 190;
+  static const _window = 12;
   int? _stopAfter;
   int _writing = 0;
-  int losses = 0, delivered = 0;
+  int losses = 0, sent = 0, received = 0;
+  int get delivered => sent + received;
   TalkState state = TalkState.idle;
   final _queue = <int, Uint8List>{};
   final _random = Random.secure();
@@ -69,7 +75,8 @@ class VoiceBridge {
   void _begin(int stream, int next, TalkState mode) {
     _stream = stream;
     _start = _last = _now;
-    _due = _start + (mode == TalkState.sending ? 130 : 100);
+    _due = _start;
+    _started = false;
     _closing = false;
     _sent = 0;
     _stopAfter = null;
@@ -83,12 +90,17 @@ class VoiceBridge {
     if (_closing || audio.length != 27) return;
     final offset = (seq - _next) & 255;
     if (offset > 127 || _queue.containsKey(seq)) return;
-    if (offset >= 8) {
+    if (!_started && _queue.isEmpty) {
+      _due = state == TalkState.sending
+          ? max(_start + 320, _now + _micReserve)
+          : _now + _returnReserve;
+    }
+    if (offset >= _window) {
       // Avoid ever replaying speech seconds late after a stalled link.
       losses += offset;
       _queue.clear();
       _next = seq;
-      _due = _now;
+      _due = _now + (_started ? 0 : _period);
     }
     _queue[seq] = audio;
     _last = _now;
@@ -101,20 +113,13 @@ class VoiceBridge {
       if (p.data[0] == _call && _now - _lastStop < 1000) return;
       _call = p.data[0];
       _begin(1 + _random.nextInt(0xfffffffe), 0, TalkState.sending);
-      _emit(
-        0,
-        0x21,
-        account.isTerminal ? codec.linkControl() : codec.control(),
-      );
     } else if (state == TalkState.sending) {
       if (p.op == Op.mic && p.data.length == 28 && p.data.first == _call) {
         _accept(p.seq, p.data.sublist(1));
       } else if (p.op == Op.released &&
           p.data.length == 1 &&
           p.data.first == _call) {
-        _closing = true;
-        _stopAfter = p.seq;
-        if (_queue.isEmpty) _end();
+        _finish(p.seq);
       }
     }
   }
@@ -130,20 +135,28 @@ class VoiceBridge {
         f.header ? (f.seq + 1) & 255 : f.seq,
         TalkState.receiving,
       );
-      _play(Op.incoming, 0, le32(f.source));
     }
     if (f.stream != _stream || f.source != _rxSource) return;
-    if (f.header && _queue.isEmpty && _sent == 0) {
+    if (f.header && _queue.isEmpty && !_started) {
       if (((f.seq + 1 - _next) & 255) < 8) _next = (f.seq + 1) & 255;
       return;
     }
     if (f.end) {
       if (((f.seq - _next) & 255) > 32) return;
-      _stopAfter = f.seq;
-      _closing = true;
-      if (_queue.isEmpty) _end();
+      _finish(f.seq);
     } else if (f.voice) {
       _accept(f.seq, f.audio);
+    }
+  }
+
+  void _finish(int after) {
+    _closing = true;
+    _stopAfter = after;
+    if (_queue.isEmpty) {
+      _end();
+    } else if (!_started) {
+      // A complete short call already has all its audio available.
+      _due = min(_due, _now + _period);
     }
   }
 
@@ -178,6 +191,23 @@ class VoiceBridge {
       _end();
       return;
     }
+    if (!_started) {
+      // Require both the physical PTT and a matching voice block. Put
+      // the header just ahead of the first block, even on a slow link.
+      if (_queue.isEmpty || _now < _due - _period) return;
+      _started = true;
+      _due = max(_due, _now + 52);
+      if (state == TalkState.sending) {
+        _emit(
+          0,
+          0x21,
+          account.isTerminal ? codec.linkControl() : codec.control(),
+        );
+      } else {
+        _play(Op.incoming, 0, le32(_rxSource));
+      }
+      return;
+    }
     if (_now < _due) return;
     if (_stopAfter == _next && _closing || _queue.isEmpty && _closing) {
       _end();
@@ -188,6 +218,7 @@ class VoiceBridge {
     if (block == null) losses++;
     final voice = block ?? DmrBursts.silentVoice();
     if (state == TalkState.sending) {
+      sent++;
       final idx = _sent % 6;
       _emit(
         _sent + 1,
@@ -195,13 +226,15 @@ class VoiceBridge {
         account.isTerminal ? voice : codec.voice(idx, voice),
       );
     } else {
+      received++;
       _play(Op.play, _sent, voice);
     }
     _sent++;
-    delivered++;
     _next = (_next + 1) & 255;
-    _due = max(_now + 40, _due + 60);
-    if (_sent % 8 == 0) changed();
+    // Allow one coarse 16 ms scheduler tick of catch-up. Clamping this
+    // to 52 ms continuously falls behind on a 15.625 ms platform clock.
+    _due = max(_now + 43, _due + _period);
+    if (_sent == 1 || _sent % 8 == 0) changed();
   }
 
   void _end() {
@@ -211,6 +244,11 @@ class VoiceBridge {
     _queue.clear();
     _lastStop = _now;
     _lastStream = _stream;
+    if (!_started) {
+      changed();
+      return;
+    }
+    _started = false;
     if (previous == TalkState.sending) {
       _emit(
         _sent + 1,
