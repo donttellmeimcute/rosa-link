@@ -1,0 +1,70 @@
+name: Rosa Link iOS
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Comprobar plugins y Xcode, sin generar un paquete distribuible
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: true
+      COCOAPODS_DISABLE_STATS: true
+      CI: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verificar Xcode 26 y Flutter
+        run: |
+          set -euo pipefail
+          XCODE=/Applications/Xcode_26.3.app
+          if [[ ! -d "$XCODE" ]]; then
+            XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          fi
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+          xcodebuild -version
+          git clone -q --depth 1 --branch 3.44.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = 924134a44c189315be2148659913dda1671cbe99
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
+          "$RUNNER_TEMP/flutter/bin/flutter" precache --ios
+      - name: Verificar dependencias y ejecutar pruebas
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub -r expanded
+      - name: Compilar para iPhone
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --no-codesign --no-pub --build-number "$GITHUB_RUN_NUMBER"
+          APP=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+          test -f "$APP/Runner"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.donttellmeimcute.rosalink
+          test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          plutil -p "$APP/Info.plist" | grep -E 'Build|DTSDKName|Version|NSBluetooth|CFBundleIdentifier'
+      - name: Empaquetar archivo para la firma local
+        if: ${{ !inputs.probe }}
+        run: |
+          set -euo pipefail
+          mkdir Payload
+          ditto build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app Payload/Runner.app
+          ditto -c -k --keepParent --norsrc Payload RosaLink-unsigned.ipa
+          shasum -a 256 RosaLink-unsigned.ipa
+          ditto -c -k --keepParent --norsrc build/ios/archive/Runner.xcarchive/dSYMs RosaLink-dSYMs.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !inputs.probe }}
+        with:
+          name: rosa-ios-${{ github.run_number }}
+          path: |
+            RosaLink-unsigned.ipa
+            RosaLink-dSYMs.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 4
