@@ -6,13 +6,17 @@ on:
         description: Comprobar plugins y Xcode, sin generar un paquete distribuible
         type: boolean
         default: true
+      alternate:
+        description: Usar macOS 15 con Xcode 26 si macOS 26 no tiene capacidad disponible
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: ${{ inputs.alternate && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     env:
       FLUTTER_SUPPRESS_ANALYTICS: true
@@ -43,11 +47,14 @@ jobs:
       - name: Compilar para iPhone
         run: |
           set -euo pipefail
-          flutter build ipa --release --no-codesign --no-pub --build-number "$GITHUB_RUN_NUMBER"
+          # Keep the app version in sync with Android if the same release is rebuilt.
+          BUILD_NUMBER="$(awk -F'[+]' '/^version:/ {print $2;exit}' pubspec.yaml)"
+          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]
+          flutter build ipa --release --no-codesign --no-pub --build-number "$BUILD_NUMBER"
           APP=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
           test -f "$APP/Runner"
           test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = com.donttellmeimcute.rosalink
-          test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          test "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")" = "$BUILD_NUMBER"
           plutil -p "$APP/Info.plist" | grep -E 'Build|DTSDKName|Version|NSBluetooth|CFBundleIdentifier'
       - name: Empaquetar archivo para la firma local
         if: ${{ !inputs.probe }}
