@@ -6,12 +6,25 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'bursts.dart';
 
+part 'terminal.dart';
+
+enum DmrProtocol {
+  odtp('Terminal ODTP', 54006),
+  homebrew('Homebrew', 62031);
+
+  const DmrProtocol(this.label, this.port);
+  final String label;
+  final int port;
+}
+
 enum Provider {
   bm('BrandMeister', '3102.master.brandmeister.network'),
   tgif('TGIF', 'tgif.network');
 
   const Provider(this.title, this.server);
   final String title, server;
+  DmrProtocol get preferred =>
+      this == Provider.bm ? DmrProtocol.odtp : DmrProtocol.homebrew;
 }
 
 class RadioAccount {
@@ -21,24 +34,48 @@ class RadioAccount {
     required this.port,
     required this.callsign,
     required this.id,
-    required this.essid,
+    this.essid = 0,
+    this._protocol,
     required this.destination,
     required this.private,
     this.slot = 2,
     this.color = 1,
   });
+  final DmrProtocol? _protocol;
+  DmrProtocol get protocol => _protocol ?? provider.preferred;
+  bool get isTerminal => protocol == DmrProtocol.odtp;
   final Provider provider;
   final String server, callsign;
   final int port, id, essid, destination, slot, color;
   final bool private;
-  int get terminal => id * 100 + essid;
-  String get secretKey =>
-      'rosa_link.${provider.name}.${server.toLowerCase()}.$port.$terminal';
+  int get terminal => isTerminal ? id : id * 100 + essid;
+  String get secretKey => isTerminal
+      ? 'rosa_link.odtp.${provider.name}.${server.toLowerCase()}.$port.$id'
+      : 'rosa_link.${provider.name}.${server.toLowerCase()}.$port.$terminal';
   void validate() {
     if (!RegExp(r'^[A-Z0-9]{3,8}$').hasMatch(callsign) ||
         !RegExp('[0-9]').hasMatch(callsign) ||
         !RegExp('[A-Z]').hasMatch(callsign)) {
       throw const FormatException('Comprueba el indicativo de la Radtel');
+    }
+    if (isTerminal) {
+      if (provider != Provider.bm || id < 1000000 || id > 9999999) {
+        throw const FormatException(
+          'BrandMeister ODTP requiere el ID DMR de siete cifras de la radio',
+        );
+      }
+      if (port == DmrProtocol.homebrew.port) {
+        throw const FormatException(
+          'Para Terminal ODTP usa el puerto UDP 54006',
+        );
+      }
+      if (!private && destination == 9990) {
+        throw const FormatException(
+          'Para probar el eco 9990 elige llamada privada',
+        );
+      }
+    } else if (provider == Provider.bm && port == DmrProtocol.odtp.port) {
+      throw const FormatException('Para el puerto 54006 elige Terminal ODTP');
     }
     if (id < 100000 || id > 9999999 || essid < 0 || essid > 99) {
       throw const FormatException('Revisa el ID DMR y el sufijo de dos cifras');
@@ -77,6 +114,7 @@ class RadioAccount {
   // reference as software DMO clients. Never pass it to the VFO or the PA.
   static const _referenceHz = '438800000';
   Uint8List config() {
+    if (isTerminal) throw StateError('ODTP no utiliza RPTC');
     String pad(String value, int length) =>
         value.padRight(length).substring(0, length);
     final values = [
@@ -104,6 +142,7 @@ class RadioAccount {
   }
 
   Uint8List frame(int seq, int stream, int frameBits, Uint8List payload) {
+    if (isTerminal) throw StateError('ODTP no utiliza DMRD');
     if (payload.length != 33 || stream <= 0 || stream > 0xffffffff) {
       throw const FormatException('Trama o flujo DMR no válido');
     }
@@ -119,7 +158,7 @@ class RadioAccount {
   }
 
   bool accepts(DmrFrame f) =>
-      slot == f.slot &&
+      (isTerminal || slot == f.slot) &&
       private == f.private &&
       (private
           ? f.destination == id && f.source == destination
@@ -137,38 +176,55 @@ bool _has(Uint8List raw, String cmd) {
   return true;
 }
 
+/// A demultiplexed voice event. ODTP has neither a radio slot nor a BER field.
 class DmrFrame {
-  DmrFrame._(this._raw);
-  final Uint8List _raw;
-  int get seq => _raw[4];
-  int get source => read24(_raw, 5);
-  int get destination => read24(_raw, 8);
-  int get terminal => ByteData.sublistView(_raw).getUint32(11);
-  int get slot => _raw[15] & 128 == 0 ? 1 : 2;
-  bool get private => _raw[15] & 64 != 0;
-  int get flags => _raw[15] & 63;
-  int get stream => ByteData.sublistView(_raw).getUint32(16);
+  const DmrFrame._({
+    required this.seq,
+    required this.source,
+    required this.destination,
+    required this.terminal,
+    required this.private,
+    required this.flags,
+    required this.stream,
+    this.slot = 0,
+    this.ber = 0,
+    this._audio,
+  });
+  final int seq, source, destination, terminal, slot, flags, stream, ber;
+  final bool private;
+  final Uint8List? _audio;
   bool get header => flags == 0x21;
   bool get end => flags == 0x22;
-  bool get voice => flags == 0x10 || (flags >= 1 && flags <= 5);
-  int get ber => _raw.length > 53 ? _raw[53] : 0;
-  Uint8List get audio {
-    if (!voice) throw StateError('Se esperaba voz');
-    return DmrBursts.extractVoice(_raw.sublist(20, 53));
-  }
+  bool get voice => _audio != null;
+  Uint8List get audio => _audio ?? (throw StateError('Se esperaba voz'));
 
   static DmrFrame? parse(Uint8List data) {
     if ((data.length != 55 && data.length != 53) || !_has(data, 'DMRD')) {
       return null;
     }
-    final f = DmrFrame._(data);
-    if (f.source == 0 ||
-        f.destination == 0 ||
-        f.stream == 0 ||
-        (!f.header && !f.end && !f.voice)) {
+    final src = read24(data, 5), dst = read24(data, 8);
+    final bytes = ByteData.sublistView(data);
+    final stream = bytes.getUint32(16);
+    final flags = data[15] & 63;
+    final speech = flags == 0x10 || (flags >= 1 && flags <= 5);
+    if (src == 0 ||
+        dst == 0 ||
+        stream == 0 ||
+        (flags != 0x21 && flags != 0x22 && !speech)) {
       return null;
     }
-    return f;
+    return DmrFrame._(
+      seq: data[4],
+      source: src,
+      destination: dst,
+      stream: stream,
+      terminal: bytes.getUint32(11),
+      slot: data[15] & 128 == 0 ? 1 : 2,
+      private: data[15] & 64 != 0,
+      flags: flags,
+      ber: data.length > 53 ? data[53] : 0,
+      audio: speech ? DmrBursts.extractVoice(data.sublist(20, 53)) : null,
+    );
   }
 }
 
@@ -182,8 +238,8 @@ enum NetPhase {
   failed,
 }
 
-class Homebrew {
-  Homebrew(
+abstract class DmrNetwork {
+  DmrNetwork(
     this.account, {
     required this.onState,
     required this.onFrame,
@@ -201,10 +257,9 @@ class Homebrew {
   InternetAddress? _peer;
   StreamSubscription<RawSocketEvent>? _sub;
   Timer? _timer;
-  Uint8List? _pending;
   final _out = <Uint8List>[];
   Uint8List? _secret;
-  int _tries = 0, _unanswered = 0, _epoch = 0;
+  int _unanswered = 0, _epoch = 0;
   void _transition(NetPhase next, [String? reason]) {
     _phase = next;
     onState(next, reason);
@@ -217,6 +272,7 @@ class Homebrew {
 
   Future<void> connect(String password) async {
     account.validate();
+    if (account.protocol != protocol) throw StateError('Protocolo incorrecto');
     if (password.isEmpty ||
         password.length > 256 ||
         password.codeUnits.any((x) => x < 32 || x > 126)) {
@@ -271,7 +327,7 @@ class Homebrew {
           if (number == _epoch) _fail('Se cerró el enlace de datos');
         },
       );
-      _command(NetPhase.login, account._head('RPTL'));
+      _start();
     } catch (_) {
       if (number == _epoch) {
         _fail('Comprueba el servidor y tu conexión a internet');
@@ -280,26 +336,139 @@ class Homebrew {
   }
 
   bool _send(Uint8List data) {
-    if (_socket == null || _peer == null || _out.length >= 3) return false;
+    if (_socket == null || _peer == null || _out.length >= 4) return false;
     _out.add(data);
     return _flush();
   }
 
-  bool _flush() {
+  bool _flush() => _drain(_socket!, _peer!, account.port, _out);
+
+  static bool _drain(
+    RawDatagramSocket socket,
+    InternetAddress peer,
+    int port,
+    List<Uint8List> pending,
+  ) {
     try {
-      while (_out.isNotEmpty) {
-        final n = _socket!.send(_out.first, _peer!, account.port);
+      while (pending.isNotEmpty) {
+        final n = socket.send(pending.first, peer, port);
         if (n == 0) {
-          _socket!.writeEventsEnabled = true;
+          socket.writeEventsEnabled = true;
           break;
         }
-        if (n != _out.first.length) return false;
-        _out.removeAt(0);
+        if (n != pending.first.length) return false;
+        pending.removeAt(0);
       }
       return true;
     } on SocketException {
       return false;
     }
+  }
+
+  List<int> _response(Uint8List challenge) {
+    final bytes = Uint8List.fromList([...challenge, ..._secret!]);
+    try {
+      return sha256.convert(bytes).bytes;
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
+  }
+
+  DmrProtocol get protocol;
+  void _start();
+  void _receive(Uint8List raw);
+  void _disconnect();
+  bool _ping();
+  bool send(int seq, int stream, int flags, Uint8List payload);
+
+  void _online() {
+    _timer?.cancel();
+    _unanswered = 0;
+    _timer = Timer.periodic(heartbeat, (_) {
+      if (++_unanswered > 3 || !_ping()) {
+        _fail('Se perdió la conexión con el servidor');
+      }
+    });
+    _transition(NetPhase.online);
+  }
+
+  // A nonblocking UDP send may return zero on consecutive writes. Release
+  // the UI and BLE immediately, but let the old socket finish its final
+  // control packets. No login, credential or speech bytes survive close.
+  static void _finish(
+    RawDatagramSocket socket,
+    StreamSubscription<RawSocketEvent> sub,
+    InternetAddress peer,
+    int port,
+    List<Uint8List> control,
+  ) {
+    Timer? deadline;
+    void done() {
+      deadline?.cancel();
+      sub.cancel();
+      socket.close();
+    }
+
+    socket.readEventsEnabled = false;
+    sub.onError((Object _) => done());
+    sub.onDone(done);
+    sub.onData((event) {
+      if (event == RawSocketEvent.write &&
+          (!_drain(socket, peer, port, control) || control.isEmpty)) {
+        done();
+      }
+    });
+    deadline = Timer(const Duration(milliseconds: 180), done);
+    socket.writeEventsEnabled = true;
+  }
+
+  void _fail(String message) => close(reason: message);
+  void close({String? reason}) {
+    ++_epoch;
+    _timer?.cancel();
+    _timer = null;
+    _out.clear();
+    _disconnect();
+    final socket = _socket, sub = _sub, peer = _peer;
+    if (_out.isNotEmpty && socket != null && sub != null && peer != null) {
+      _finish(socket, sub, peer, account.port, List.of(_out));
+    } else {
+      sub?.cancel();
+      socket?.close();
+    }
+    _sub = null;
+    _socket = null;
+    _out.clear();
+    _peer = null;
+    _clearSecret();
+    _transition(reason == null ? NetPhase.offline : NetPhase.failed, reason);
+  }
+}
+
+class Homebrew extends DmrNetwork {
+  Homebrew(
+    super.account, {
+    required super.onState,
+    required super.onFrame,
+    super.retry,
+    super.heartbeat,
+  });
+
+  @override
+  DmrProtocol get protocol => DmrProtocol.homebrew;
+  Uint8List? _pending;
+  int _tries = 0;
+
+  @override
+  void _start() => _command(NetPhase.login, account._head('RPTL'));
+
+  @override
+  bool _ping() => _send(account._head('RPTPING'));
+
+  @override
+  void _disconnect() {
+    _pending = null;
+    if (connected) _send(account._head('RPTCL'));
   }
 
   void _command(NetPhase next, Uint8List data) {
@@ -318,6 +487,7 @@ class Homebrew {
     });
   }
 
+  @override
   void _receive(Uint8List raw) {
     final closed = _has(raw, 'MSTCL');
     if (_has(raw, 'MSTNAK') || closed) {
@@ -351,9 +521,7 @@ class Homebrew {
     }
     if (!_has(raw, 'RPTACK') || raw.length != 10) return;
     if (_phase == NetPhase.login) {
-      final input = Uint8List.fromList([...raw.sublist(6), ..._secret!]);
-      final hash = sha256.convert(input).bytes;
-      input.fillRange(0, input.length, 0);
+      final hash = _response(raw.sublist(6));
       _clearSecret();
       _command(
         NetPhase.authenticating,
@@ -364,39 +532,16 @@ class Homebrew {
         _command(NetPhase.configuring, account.config());
       } else if (_phase == NetPhase.configuring) {
         _pending = null;
-        _timer?.cancel();
-        _unanswered = 0;
-        _timer = Timer.periodic(heartbeat, (_) {
-          if (++_unanswered > 3 || !_send(account._head('RPTPING'))) {
-            _fail('Se perdió la conexión con el servidor');
-          }
-        });
-        _transition(NetPhase.online);
+        _online();
       }
     }
   }
 
+  @override
   bool send(int seq, int stream, int flags, Uint8List burst) {
     if (!connected) return false;
     final ok = _send(account.frame(seq, stream, flags, burst));
     if (!ok) _fail('Se interrumpió la salida de voz');
     return ok;
-  }
-
-  void _fail(String message) => close(reason: message);
-  void close({String? reason}) {
-    ++_epoch;
-    if (connected) _send(account._head('RPTCL'));
-    _timer?.cancel();
-    _timer = null;
-    _sub?.cancel();
-    _sub = null;
-    _socket?.close();
-    _socket = null;
-    _out.clear();
-    _pending = null;
-    _peer = null;
-    _clearSecret();
-    _transition(reason == null ? NetPhase.offline : NetPhase.failed, reason);
   }
 }

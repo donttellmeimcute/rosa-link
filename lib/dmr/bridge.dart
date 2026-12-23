@@ -101,7 +101,11 @@ class VoiceBridge {
       if (p.data[0] == _call && _now - _lastStop < 1000) return;
       _call = p.data[0];
       _begin(1 + _random.nextInt(0xfffffffe), 0, TalkState.sending);
-      _emit(0, 0x21, codec.control());
+      _emit(
+        0,
+        0x21,
+        account.isTerminal ? codec.linkControl() : codec.control(),
+      );
     } else if (state == TalkState.sending) {
       if (p.op == Op.mic && p.data.length == 28 && p.data.first == _call) {
         _accept(p.seq, p.data.sublist(1));
@@ -185,7 +189,11 @@ class VoiceBridge {
     final voice = block ?? DmrBursts.silentVoice();
     if (state == TalkState.sending) {
       final idx = _sent % 6;
-      _emit(_sent + 1, idx == 0 ? 0x10 : idx, codec.voice(idx, voice));
+      _emit(
+        _sent + 1,
+        idx == 0 ? 0x10 : idx,
+        account.isTerminal ? voice : codec.voice(idx, voice),
+      );
     } else {
       _play(Op.play, _sent, voice);
     }
@@ -204,7 +212,11 @@ class VoiceBridge {
     _lastStop = _now;
     _lastStream = _stream;
     if (previous == TalkState.sending) {
-      _emit(_sent + 1, 0x22, codec.control(end: true));
+      _emit(
+        _sent + 1,
+        0x22,
+        account.isTerminal ? Uint8List(0) : codec.control(end: true),
+      );
     } else {
       _play(Op.finish, _sent, Uint8List(0));
     }

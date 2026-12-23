@@ -17,9 +17,16 @@ En **Canales** elige una memoria para editarla o una posición libre. El formula
 
 ## Voz DMR por internet
 
-En **Hotspot** elige BrandMeister o TGIF, comprueba el servidor, el ID DMR, el sufijo de sesión, la ranura y el destino privado o de grupo. Usa la **clave de hotspot** de tu red. La opción de guardarla utiliza el almacén seguro del teléfono. Puedes eliminarla desde el mismo formulario. Evita usar el mismo ID y sufijo en dos conexiones simultáneas.
+Enlaza la Radtel con **\* → 0** y confirma en la radio el código que muestra el teléfono. En **DMR** selecciona la red y revisa el ID de la Radtel.
 
-Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz Homebrew por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. El cambio de aplicación o la pérdida de enlace pueden interrumpir la sesión.
+- **BrandMeister** usa Terminal ODTP de forma predeterminada en `3102.master.brandmeister.network`, UDP `54006`. Para la primera prueba selecciona **Privada → 9990**. Usa tu ID registrado de siete cifras y la clave de seguridad de hotspot de SelfCare. En ODTP no se usan el sufijo ESSID, la ranura ni el código de color. Evita mantener varias sesiones ODTP con el mismo ID.
+- **TGIF** utiliza Homebrew en `tgif.network`, UDP `62031`. Elige destino, ranura, color y un sufijo libre. Si también usas un Pi-Star con esa red, selecciona un sufijo distinto.
+
+**Servidor y conexión** permite ajustar el servidor y puerto. Si tu servidor de BrandMeister requiere Homebrew, puedes elegirlo ahí. La app nunca cambia de protocolo ni reenvía tu clave a otro servidor por su cuenta. **Restablecer servidor** recupera los valores recomendados para la red seleccionada.
+
+Introduce la clave de hotspot en el teléfono. Si eliges guardarla, la app usa el almacén seguro del sistema después de confirmar la sesión con la red y la radio. Para recuperar o borrar una clave anterior, primero elige el mismo protocolo, servidor, puerto e ID de conexión. Una clave guardada para Homebrew no se transfiere automáticamente a ODTP.
+
+Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz DMR por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. El cambio de aplicación o la pérdida de enlace pueden interrumpir la sesión.
 
 ### Si el servidor rechaza el registro
 
@@ -44,10 +51,10 @@ flutter test --no-pub
 flutter run
 ```
 
-Las pruebas incluyen la comparación de 128 ráfagas DMR con vectores de referencia, un servidor UDP local, sesiones de enlace simuladas, edición con confirmación, imágenes SSTV y tamaños de pantalla variados. Usan datos ficticios. Las pruebas de banco no garantizan acceso a una cuenta o un servidor en particular. No publiques perfiles, direcciones de dispositivos, credenciales ni fotos personales en incidencias.
+Las pruebas incluyen la comparación de 128 ráfagas DMR con vectores de referencia, servidores locales de ODTP y Homebrew, eco y grupos, sesiones de enlace simuladas, edición con confirmación, imágenes SSTV y tamaños de pantalla variados. Usan datos ficticios. Las pruebas de banco no garantizan acceso a una cuenta o un servidor en particular. No publiques perfiles, direcciones de dispositivos, credenciales ni fotos personales en incidencias.
 
 Para iOS se compila en el flujo manual de GitHub Actions con Xcode 26. La firma y la entrega a TestFlight se hacen por separado. Para Android, una compilación de distribución puede usar un almacén local con alias `rosa-link` a través de las variables `ROSA_ANDROID_KEYSTORE` y `ROSA_ANDROID_PASSWORD`. Mantén todo el material de firma fuera del repositorio.
 
 ## Licencia y créditos
 
-Rosa Link se distribuye bajo GPLv3 o posterior. La codificación de ráfagas DMR se adaptó a Dart a partir de Rosa, basada en el firmware de Hertzz58 para RT-950 Pro. Consulta [LICENSE](LICENSE). Este proyecto es independiente de Radtel, BrandMeister y TGIF.
+Rosa Link se distribuye bajo GPLv3 o posterior. La codificación de ráfagas DMR se adaptó a Dart a partir de Rosa, basada en el firmware de Hertzz58 para RT-950 Pro. Para la interoperabilidad de ODTP se consultaron las [definiciones de REWIND de BrandMeister](https://github.com/BrandMeister/DigestPlay/blob/master/Rewind.h), [pyspot_rx](https://github.com/abo4/pyspot_rx), [DroidStar DMR](https://github.com/rohithzmoi/Droidstar-DMR) y [dmr-rewind](https://github.com/swiftraccoon/kenwood/tree/main/dmr-rewind). Consulta [LICENSE](LICENSE). Este proyecto es independiente de Radtel, BrandMeister y TGIF.

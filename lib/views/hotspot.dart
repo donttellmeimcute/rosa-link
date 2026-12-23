@@ -27,6 +27,16 @@ class HotspotPage extends StatefulWidget {
 
 class _HotspotPageState extends State<HotspotPage> {
   Provider provider = Provider.bm;
+  DmrProtocol protocol = Provider.bm.preferred;
+  bool get terminal => protocol == DmrProtocol.odtp;
+  String get master {
+    final host = server.text.trim().toLowerCase();
+    return RegExp(
+          r'^([0-9]{4,5})\.master\.brandmeister\.network$',
+        ).firstMatch(host)?.group(1) ??
+        host;
+  }
+
   bool private = true,
       remember = false,
       advanced = false,
@@ -36,7 +46,7 @@ class _HotspotPageState extends State<HotspotPage> {
   int color = 1, slot = 2;
   final destination = TextEditingController(text: '9990'),
       pass = TextEditingController(),
-      port = TextEditingController(text: '62031'),
+      port = TextEditingController(text: Provider.bm.preferred.port.toString()),
       suffix = TextEditingController(text: '07'),
       server = TextEditingController(text: Provider.bm.server);
   @override
@@ -61,7 +71,8 @@ class _HotspotPageState extends State<HotspotPage> {
       provider = p;
       clearSecret();
       server.text = p.server;
-      port.text = '62031';
+      protocol = p.preferred;
+      port.text = protocol.port.toString();
       private = p == Provider.bm;
       destination.text = private ? '9990' : '';
     });
@@ -72,11 +83,12 @@ class _HotspotPageState extends State<HotspotPage> {
     if (s == null) throw const FormatException('Vuelve a conectar la radio');
     return RadioAccount(
       provider: provider,
+      protocol: protocol,
       server: server.text.trim().toLowerCase(),
       port: decimal(port.text, 1, 65535, 'Puerto'),
       callsign: s.callsign.trim().toUpperCase(),
       id: s.id,
-      essid: decimal(suffix.text, 0, 99, 'Sufijo'),
+      essid: terminal ? 0 : decimal(suffix.text, 0, 99, 'Sufijo'),
       destination: secretOnly
           ? 1
           : decimal(destination.text, 1, 0xfffffe, 'Destino'),
@@ -107,8 +119,10 @@ class _HotspotPageState extends State<HotspotPage> {
           return;
         }
         if (key == null) {
-          throw const FormatException(
-            'No hay una clave guardada para este servidor, ID y sufijo',
+          throw FormatException(
+            terminal
+                ? 'No hay una clave ODTP guardada para este servidor e ID'
+                : 'No hay una clave guardada para este servidor, ID y sufijo',
           );
         }
         pass.text = key;
@@ -127,6 +141,15 @@ class _HotspotPageState extends State<HotspotPage> {
       if (mounted) setState(() => fetching = false);
     }
   }
+
+  Widget _portField() => Entry(
+    'Puerto UDP',
+    port,
+    numeric: true,
+    limit: 5,
+    enabled: !fetching,
+    onChanged: (_) => setState(clearSecret),
+  );
 
   Future<void> connect() async {
     final app = widget.app;
@@ -177,7 +200,14 @@ class _HotspotPageState extends State<HotspotPage> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 7),
-            Semantics(liveRegion: true, child: Text(phaseLabel(a.phase))),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                a.phase == NetPhase.configuring && a.account?.isTerminal == true
+                    ? 'Confirmando la suscripción de voz…'
+                    : phaseLabel(a.phase),
+              ),
+            ),
             const SizedBox(height: 16),
             const Caption(
               'Deja el PTT suelto hasta que la radio indique «Internet · Sin RF».',
@@ -300,9 +330,11 @@ class _HotspotPageState extends State<HotspotPage> {
               lines: false,
               children: [
                 ListTile(
-                  title: const Text('Servidor y ranura'),
+                  title: const Text('Servidor y conexión'),
                   subtitle: Caption(
-                    '${server.text}  ·  ID ${s.id}-${suffix.text.padLeft(2, '0')}  ·  TS$slot  ·  CC$color',
+                    terminal
+                        ? '$master  ·  ODTP  ·  UDP ${port.text}'
+                        : '${server.text}  ·  ID ${s.id}-${suffix.text.padLeft(2, '0')}  ·  TS$slot  ·  CC$color',
                   ),
                   trailing: Icon(
                     advanced
@@ -317,6 +349,21 @@ class _HotspotPageState extends State<HotspotPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (provider == Provider.bm) ...[
+                          SelectField(
+                            'Protocolo',
+                            protocol,
+                            {for (final p in DmrProtocol.values) p: p.label},
+                            (p) => setState(() {
+                              if (protocol == p) return;
+                              clearSecret();
+                              protocol = p;
+                              port.text = p.port.toString();
+                            }),
+                            enabled: !fetching,
+                          ),
+                          const SizedBox(height: 13),
+                        ],
                         Entry(
                           'Servidor',
                           server,
@@ -325,43 +372,45 @@ class _HotspotPageState extends State<HotspotPage> {
                           onChanged: (_) => setState(clearSecret),
                         ),
                         const SizedBox(height: 13),
-                        FormPair(
-                          Entry(
-                            'Puerto UDP',
-                            port,
-                            numeric: true,
-                            limit: 5,
-                            enabled: !fetching,
-                            onChanged: (_) => setState(clearSecret),
+                        if (terminal) ...[
+                          _portField(),
+                          const SizedBox(height: 10),
+                          const Caption(
+                            'Se usa el ID de la Radtel sin sufijo, ranura ni color. Cierra otras sesiones ODTP con ese ID antes de conectar.',
                           ),
-                          Entry(
-                            'Sufijo ESSID',
-                            suffix,
-                            numeric: true,
-                            limit: 2,
-                            enabled: !fetching,
-                            onChanged: (_) => setState(clearSecret),
+                        ] else ...[
+                          FormPair(
+                            _portField(),
+                            Entry(
+                              'Sufijo ESSID',
+                              suffix,
+                              numeric: true,
+                              limit: 2,
+                              enabled: !fetching,
+                              onChanged: (_) => setState(clearSecret),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 13),
-                        FormPair(
-                          SelectField('Ranura', slot, {
-                            1: 'TS1',
-                            2: 'TS2',
-                          }, (v) => setState(() => slot = v)),
-                          SelectField('Color', color, {
-                            for (int i = 0; i < 16; i++) i: 'CC$i',
-                          }, (v) => setState(() => color = v)),
-                        ),
-                        const SizedBox(height: 10),
-                        const Caption(
-                          'Usa un sufijo distinto al de tu Pi-Star. El registro DMO declara 438.800 MHz como referencia virtual. El VFO se conserva y la antena queda inactiva.',
-                        ),
+                          const SizedBox(height: 13),
+                          FormPair(
+                            SelectField('Ranura', slot, {
+                              1: 'TS1',
+                              2: 'TS2',
+                            }, (v) => setState(() => slot = v)),
+                            SelectField('Color', color, {
+                              for (int i = 0; i < 16; i++) i: 'CC$i',
+                            }, (v) => setState(() => color = v)),
+                          ),
+                          const SizedBox(height: 10),
+                          const Caption(
+                            'Usa un sufijo distinto al de tu Pi-Star. La referencia virtual de 438.800 MHz de Homebrew no cambia el VFO de la Radtel.',
+                          ),
+                        ],
                         TextButton(
                           onPressed: () => setState(() {
                             clearSecret();
                             server.text = provider.server;
-                            port.text = '62031';
+                            protocol = provider.preferred;
+                            port.text = protocol.port.toString();
                           }),
                           child: const Text('Restablecer servidor'),
                         ),
@@ -416,7 +465,7 @@ class _HotspotPageState extends State<HotspotPage> {
             ),
             const SizedBox(height: 14),
             const Caption(
-              'El servidor recibe tu indicativo, ID y tráfico de voz. El audio DMR de la red es público. Mantén Rosa Link en primer plano.',
+              'El servidor recibe tu ID y la voz que envías. Las llamadas privadas tampoco cifran el audio. Mantén Rosa Link en primer plano.',
             ),
           ],
         ],
@@ -509,7 +558,9 @@ class _OnAir extends StatelessWidget {
             ),
             const SizedBox(height: 7),
             Caption(
-              'Internet  ·  Sin RF  ·  TS${a.slot}',
+              a.isTerminal
+                  ? 'Internet  ·  Sin RF  ·  ODTP'
+                  : 'Internet  ·  Sin RF  ·  TS${a.slot}',
               center: true,
               tone: c.ok,
               bold: true,

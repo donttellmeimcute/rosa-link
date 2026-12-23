@@ -77,7 +77,8 @@ class DmrBursts {
   static Uint8List silentVoice() =>
       Uint8List.fromList([...silence, ...silence, ...silence]);
 
-  Uint8List control({bool end = false}) {
+  /// Uncoded full LC plus masked Reed-Solomon parity, also used by ODTP.
+  Uint8List linkControl({bool end = false}) {
     final data = Uint8List(12)..setAll(0, _lc);
     int r0 = 0, r1 = 0, r2 = 0;
     for (final value in _lc) {
@@ -88,6 +89,11 @@ class DmrBursts {
     }
     final mask = end ? 0x99 : 0x96;
     data.setAll(9, [r2 ^ mask, r1 ^ mask, r0 ^ mask]);
+    return data;
+  }
+
+  Uint8List control({bool end = false}) {
+    final data = linkControl(end: end);
     final matrix = Uint8List(195);
     for (int r = 0; r < 9; r++) {
       int parity = 0;

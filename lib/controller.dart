@@ -325,7 +325,7 @@ class RadioController extends ChangeNotifier {
   RadioAccount? account;
   VoiceBridge? _voice;
   String? _saveOnApproval;
-  Homebrew? _network;
+  DmrNetwork? _network;
   StreamSubscription<Packet>? _mic;
   TalkState get talk => _voice?.state ?? TalkState.idle;
   int get caller => _voice?.rxSource ?? 0;
@@ -355,7 +355,8 @@ class RadioController extends ChangeNotifier {
       if (number == _netEpoch) unawaited(stopNetwork(reason: reason));
     }
 
-    final net = Homebrew(
+    final create = config.isTerminal ? OpenTerminal.new : Homebrew.new;
+    final net = create(
       config,
       onState: (next, reason) {
         if (number != _netEpoch) return;

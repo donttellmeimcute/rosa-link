@@ -223,7 +223,7 @@ void main() {
       expect(app.online, isTrue);
       await frame(t, '10-Oscuro-${size.width.toInt()}');
       await tap(t, 'DMR');
-      await tap(t, 'Servidor y ranura');
+      await tap(t, 'Servidor y conexión');
       await tap(t, 'SSTV');
       await tap(t, 'Canales');
       await t.ensureVisible(find.byTooltip('Editar canal 2'));
@@ -250,6 +250,60 @@ void main() {
       );
     });
   }
+  testWidgets(
+    'BrandMeister chooses ODTP and clears the key on protocol or host change',
+    (t) async {
+      await screen(t, const Size(390, 844), 1);
+      final p = BenchPipe(), app = demo(p);
+      await t.pumpWidget(RosaLink(station: app));
+      await t.pumpAndSettle();
+      await tap(t, 'Buscar por Bluetooth');
+      await tap(t, 'RT-950 Pro');
+      await tap(t, 'DMR');
+      expect(
+        find.textContaining('3102  ·  ODTP  ·  UDP 54006'),
+        findsOneWidget,
+      );
+      await tap(t, 'Servidor y conexión');
+      Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+      String value(String label) =>
+          t.widget<TextField>(field(label)).controller!.text;
+      expect(value('Puerto UDP'), '54006');
+      expect(field('Sufijo ESSID'), findsNothing);
+      expect(find.text('Ranura'), findsNothing);
+      expect(value('ID destino'), '9990');
+      await t.enterText(field('Clave de hotspot'), 'test-only');
+      await tap(t, 'Terminal ODTP');
+      await tap(t, 'Homebrew');
+      expect(value('Puerto UDP'), '62031');
+      expect(value('Sufijo ESSID'), '07');
+      expect(value('Clave de hotspot'), isEmpty);
+      await tap(t, 'Restablecer servidor');
+      expect(value('Puerto UDP'), '54006');
+      await t.enterText(field('Clave de hotspot'), 'test-only');
+      await t.enterText(field('Servidor'), 'test.invalid');
+      await t.pumpAndSettle();
+      expect(value('Clave de hotspot'), isEmpty);
+      FocusManager.instance.primaryFocus?.unfocus();
+      Scrollable.of(
+        t.element(find.text('Servidor y conexión')),
+      ).position.jumpTo(0);
+      await t.pumpAndSettle();
+      await tap(t, 'TGIF');
+      expect(value('Servidor'), 'tgif.network');
+      expect(value('Puerto UDP'), '62031');
+      expect(field('Sufijo ESSID'), findsOneWidget);
+      await tap(t, 'BrandMeister');
+      expect(value('Servidor'), '3102.master.brandmeister.network');
+      expect(value('Puerto UDP'), '54006');
+      expect(value('Clave de hotspot'), isEmpty);
+      app.disconnect();
+      await t.pump();
+      await t.pumpAndSettle();
+    },
+  );
   testWidgets('all native modes can open without modifying the profile', (
     t,
   ) async {

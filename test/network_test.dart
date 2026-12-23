@@ -132,6 +132,7 @@ RadioAccount account(
   Provider network = Provider.bm,
 }) => RadioAccount(
   provider: network,
+  protocol: DmrProtocol.homebrew,
   server: '127.0.0.1',
   port: port,
   callsign: 'N0TEST',
