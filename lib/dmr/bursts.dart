@@ -48,10 +48,18 @@ int _gfProduct(int a, int b) {
 }
 
 class DmrBursts {
-  DmrBursts({required this.source, required this.target, required this.private,
-    required this.color}) {
-    if (source <= 0 || source >= 0xffffff || target <= 0 ||
-      target >= 0xffffff || color < 0 || color > 15) {
+  DmrBursts({
+    required this.source,
+    required this.target,
+    required this.private,
+    required this.color,
+  }) {
+    if (source <= 0 ||
+        source >= 0xffffff ||
+        target <= 0 ||
+        target >= 0xffffff ||
+        color < 0 ||
+        color > 15) {
       throw ArgumentError('ID, destino o color fuera de rango');
     }
     _lc[0] = private ? 3 : 0;
@@ -65,8 +73,9 @@ class DmrBursts {
   static const _ham = [9, 13, 15, 14, 7, 10, 5, 11, 12, 6, 3];
   final _lc = Uint8List(9);
   final _fragments = Uint8List(16);
-  static const silence = [0xb9,0xe8,0x81,0x52,0x61,0x73,0,0x2a,0x6b];
-  static Uint8List silentVoice() => Uint8List.fromList([...silence, ...silence, ...silence]);
+  static const silence = [0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0, 0x2a, 0x6b];
+  static Uint8List silentVoice() =>
+      Uint8List.fromList([...silence, ...silence, ...silence]);
 
   Uint8List control({bool end = false}) {
     final data = Uint8List(12)..setAll(0, _lc);
@@ -147,7 +156,7 @@ class DmrBursts {
     if (index == 0) {
       _put(out, 108, 48, 0x7f7d5dd57dfd);
     } else {
-      const lcss = [0,1,3,3,2,0];
+      const lcss = [0, 1, 3, 3, 2, 0];
       final qr = _cyclic((color << 3) | lcss[index], 8, 0x139, 14);
       _put(out, 108, 8, qr >> 8);
       _put(out, 148, 8, qr);

@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>rosa_link</string>
+	<string>Rosa Link</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -69,8 +69,10 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>es</string>
-		<string>en</string>
+
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Si eliges un servidor DMR de tu red local, Rosa Link envía y recibe voz digital con ese equipo.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Rosa Link usa Bluetooth para controlar tu RT-950 Pro, pasar imágenes SSTV y conectar el audio digital de la radio a internet.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

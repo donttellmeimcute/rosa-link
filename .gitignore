@@ -43,3 +43,19 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local bench, firmware and signing material
+/tool_platform.py
+/tool/local_*.dart
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+*.ipa
+*.apk
+*.btf
+*.bin
+*.dpapi
+*.pem
+.env*

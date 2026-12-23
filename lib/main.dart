@@ -1,33 +1,377 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'device/ble.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:image_picker/image_picker.dart';
+import 'controller.dart';
+import 'views/design.dart';
+import 'views/mark.dart';
+import 'views/memories.dart';
+import 'views/pair.dart';
+import 'views/radio.dart';
+import 'views/hotspot.dart';
+import 'views/sstv.dart';
 
-void main()=>runApp(const MaterialApp(home:Scanner(),debugShowCheckedModeBanner:false));
-
-class Scanner extends StatefulWidget {
-  const Scanner({super.key});
-  @override State<Scanner> createState()=>_ScannerState();
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const RosaLink());
 }
 
-class _ScannerState extends State<Scanner>{
-  final peers=<String,Peer>{};
-  bool scanning=false;
-  String text='Abre * → 0 en la radio y acerca tu teléfono.';
-  Future<void> scan()async{
-    setState((){scanning=true;peers.clear();text='Buscando la Radtel…';});
-    try{
-      await RadioBle.scan((p){if(mounted)setState(()=>peers[p.id]=p);});
-      text=peers.isEmpty?'No se detectó el puerto Bluetooth de la Radtel.':'Equipos cercanos';
-    }catch(_){text='Comprueba los permisos de Bluetooth.';}
-    if(mounted)setState(()=>scanning=false);
+class RosaLink extends StatefulWidget {
+  const RosaLink({
+    super.key,
+    this.station,
+    this.choose,
+    this.themeMode = ThemeMode.light,
+  });
+  final RadioController? station;
+  final Future<XFile?> Function()? choose;
+  final ThemeMode themeMode;
+  @override
+  State<RosaLink> createState() => _RosaLinkState();
+}
+
+class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
+  late final app = widget.station ?? RadioController();
+  late ThemeMode mode = widget.themeMode;
+  bool picking = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    backgroundColor:const Color(0xfffff5f8),
-    body:SafeArea(child:ListView(padding:const EdgeInsets.all(24),children:[
-      const Text('RT-950 PRO',style:TextStyle(color:Color(0xff963654),fontWeight:FontWeight.bold)),
-      const Text('Rosa Link',style:TextStyle(fontSize:40,fontWeight:FontWeight.w700)),
-      const SizedBox(height:30),Text(text),const SizedBox(height:20),
-      FilledButton.icon(onPressed:scanning?null:scan,icon:const Icon(Icons.bluetooth_searching),label:const Text('Buscar radio')),
-      for(final peer in peers.values)ListTile(title:Text(peer.name),subtitle:Text(peer.shortId)),
-    ])),
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached ||
+        (state == AppLifecycleState.paused &&
+            (!picking || app.networkBusy || app.imageBusy))) {
+      app.background();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (widget.station == null) app.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Rosa Link',
+    theme: makeTheme(Brightness.light),
+    darkTheme: makeTheme(Brightness.dark),
+    themeMode: mode,
+    locale: const Locale('es', 'MX'),
+    supportedLocales: const [Locale('es', 'MX')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: _Home(
+      app: app,
+      choose: widget.choose,
+      picking: (v) => picking = v,
+      mode: mode,
+      change: (v) => setState(() => mode = v),
+    ),
+  );
+}
+
+class _Home extends StatefulWidget {
+  const _Home({
+    required this.app,
+    required this.picking,
+    required this.mode,
+    required this.change,
+    this.choose,
+  });
+  final RadioController app;
+  final ValueChanged<bool> picking;
+  final Future<XFile?> Function()? choose;
+  final ValueChanged<ThemeMode> change;
+  final ThemeMode mode;
+  @override
+  State<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<_Home> {
+  int tab = 0;
+  void go(int i) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => tab = i);
+  }
+
+  void settings() {
+    final app = widget.app;
+    sheet<void>(
+      context,
+      StatefulBuilder(
+        builder: (ctx, rebuild) => ListenableBuilder(
+          listenable: app,
+          builder: (ctx, _) {
+            final info = app.status;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Headline('Rosa Link'),
+                if (info != null) ...[
+                  Group(
+                    children: [
+                      ListTile(
+                        leading: Icon(
+                          Icons.bluetooth_connected_rounded,
+                          color: ctx.colors.ok,
+                        ),
+                        title: Text(app.peer?.name ?? 'RT-950 Pro'),
+                        subtitle: Caption(
+                          'Rosa ${info.version}  ·  ${info.callsign}',
+                        ),
+                      ),
+                      ListTile(
+                        title: const Text('ID DMR'),
+                        trailing: Text(
+                          '${info.id}',
+                          style: const TextStyle(fontFeatures: numbers),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ActionButton(
+                    'Desconectar radio',
+                    () {
+                      Navigator.pop(ctx);
+                      app.disconnect();
+                      go(0);
+                    },
+                    secondary: true,
+                    icon: Icons.bluetooth_disabled_rounded,
+                  ),
+                ] else ...[
+                  const Caption(
+                    'Compatible con RT-950 Pro y el menú Rosa Link. Abre * → 0 y comprueba el código en la radio.',
+                  ),
+                ],
+                const Section('Apariencia'),
+                SelectField(
+                  'Tema',
+                  widget.mode,
+                  const {
+                    ThemeMode.light: 'Rosa claro',
+                    ThemeMode.dark: 'Oscuro',
+                    ThemeMode.system: 'Del sistema',
+                  },
+                  (v) {
+                    widget.change(v);
+                    Navigator.pop(ctx);
+                  },
+                ),
+                const Section('Privacidad'),
+                const Text(
+                  'El teléfono no usa su micrófono. La voz sale del PTT de la radio. Las fotos se procesan en este dispositivo.',
+                ),
+                const SizedBox(height: 10),
+                const Caption(
+                  'Al cerrar el enlace, el PTT queda bloqueado hasta que sueltes el botón y vuelvas con Back. La red DMR recibe los datos de tu estación y tu voz cuando la utilizas.',
+                ),
+                const Section('Acerca de'),
+                Group(
+                  children: [
+                    ListTile(
+                      title: const Text('Rosa Link 0.1.0'),
+                      subtitle: const Caption(
+                        'GPLv3 · DMR basado en Rosa y Hertzz58',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => showLicensePage(
+                        context: ctx,
+                        applicationName: 'Rosa Link',
+                        applicationVersion: '0.1.0',
+                        applicationIcon: const RoseMark(size: 70),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.app,
+    builder: (context, _) {
+      final app = widget.app, c = context.colors;
+      final pairing =
+          app.state == RadioState.opening || app.state == RadioState.confirming;
+      final active = pairing ? 0 : tab;
+      final state = app.live
+          ? 'Sin RF'
+          : app.online
+          ? 'Enlazada'
+          : pairing
+          ? 'Enlazando'
+          : 'Sin enlace';
+      return Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.narrow ? 17 : 23,
+                  6,
+                  13,
+                  4,
+                ),
+                child: Row(
+                  children: [
+                    const RoseMark(size: 33),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Rosa Link',
+                          style: TextStyle(
+                            color: c.ink,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -.75,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (!context.big)
+                      TextButton.icon(
+                        onPressed: settings,
+                        style: TextButton.styleFrom(
+                          foregroundColor: app.online ? c.ok : c.soft,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon: Icon(
+                          app.live
+                              ? Icons.public_rounded
+                              : app.online
+                              ? Icons.bluetooth_connected_rounded
+                              : Icons.bluetooth_rounded,
+                          size: 19,
+                        ),
+                        label: Text(
+                          state,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        tooltip: state,
+                        onPressed: settings,
+                        icon: Icon(
+                          app.online
+                              ? Icons.bluetooth_connected_rounded
+                              : Icons.bluetooth_rounded,
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Ajustes',
+                      onPressed: settings,
+                      icon: Icon(Icons.more_horiz_rounded, color: c.ink),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: active,
+                  children: [
+                    app.online ? StationPage(app, go: go) : PairPage(app),
+                    MemoriesPage(app, go: go),
+                    HotspotPage(app, key: ValueKey(app.online), go: go),
+                    PicturePage(
+                      app,
+                      go: go,
+                      picking: widget.picking,
+                      choose: widget.choose,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            color: c.surface,
+            border: Border(top: BorderSide(color: c.contour, width: .8)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 6),
+              child: Row(
+                children: [
+                  for (final (i, e) in const [
+                    (Icons.graphic_eq_rounded, 'Radio'),
+                    (Icons.format_list_bulleted_rounded, 'Canales'),
+                    (Icons.public_rounded, 'DMR'),
+                    (Icons.panorama_outlined, 'SSTV'),
+                  ].indexed)
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: i == active,
+                        label: e.$2,
+                        excludeSemantics: true,
+                        onTap: () => go(i),
+                        child: InkWell(
+                          onTap: pairing ? null : () => go(i),
+                          borderRadius: BorderRadius.circular(15),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  e.$1,
+                                  size: 27,
+                                  color: i == active ? c.brand : c.soft,
+                                ),
+                                const SizedBox(height: 3),
+                                SizedBox(
+                                  height: context.big ? 25 : 19,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      e.$2,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: i == active
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: i == active ? c.brand : c.soft,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
 }

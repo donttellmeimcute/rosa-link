@@ -1,23 +1,47 @@
 # Rosa Link
 
-Aplicación de código abierto para conectar un iPhone o un teléfono Android con una Radtel RT-950 Pro que use una versión compatible de Rosa.
+Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app usa el protocolo de **Rosa Link** del firmware Rosa. Requiere una versión compatible de la radio, probada a partir de la 1.47r. La aplicación no contiene firmware, perfiles ni credenciales.
 
-**En desarrollo.** El primer banco de pruebas incluye el transporte Bluetooth LE, la estructura de ráfagas DMR y un servidor local de prueba. No instales esta compilación como sustituto del firmware de la radio. La aplicación y el firmware son proyectos separados.
+## Primer enlace
 
-## Desarrollo
+1. Enciende la radio y pulsa **\* → 0**. Espera a que aparezca «Buscando».
+2. Concede acceso a Bluetooth en el teléfono, busca la radio en la app y selecciona el dispositivo cercano. Puede anunciarse como **walkie-talkie**.
+3. Compara los seis dígitos en ambas pantallas. Pulsa **OK en la radio** solo si coinciden. El código sirve para esta sesión. No lo confundas con un PIN permanente.
+4. Mantén la app abierta y la radio cerca. Al terminar, desconecta la app, suelta el PTT y pulsa **Back** en la radio antes de volver a operar por antena.
 
-Con Flutter 3.44.1 y los SDK de las plataformas que uses, ejecuta
+La app permite ver el estado de la radio, seleccionar una memoria y sintonizar los VFO A y B. Los límites de recepción y transmisión dependen del equipo, de la banda y del modo. Algunas frecuencias del VFO solo admiten recepción.
+
+## Programar memorias
+
+En **Canales** elige una memoria para editarla o una posición libre. El formulario se adapta al modo, incluido YOURCALL de ocho posiciones en D‑STAR. Comprueba los cambios y envíalos. La radio exige una pulsación física de **#** para guardar. **Back** cancela. Tras la confirmación, Rosa Link relee el registro de 128 bytes. Si se pierde la conexión durante el guardado, vuelve a leer la memoria antes de repetirlo. Conserva una copia de seguridad del perfil.
+
+## Voz DMR por internet
+
+En **Hotspot** elige BrandMeister o TGIF, comprueba el servidor, el ID DMR, el sufijo de sesión, la ranura y el destino privado o de grupo. Usa la **clave de hotspot** de tu red. La opción de guardarla utiliza el almacén seguro del teléfono. Puedes eliminarla desde el mismo formulario. Evita usar el mismo ID y sufijo en dos conexiones simultáneas.
+
+Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz Homebrew por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. El cambio de aplicación o la pérdida de enlace pueden interrumpir la sesión.
+
+## Fotos SSTV
+
+Elige una foto y revisa el encuadre y la etiqueta antes de transferirla. Robot 36 usa **320 × 240** píxeles y PD120 **640 × 496**. El redimensionado y la compresión se hacen en el teléfono. La imagen preparada se transfiere a la RAM de la radio.
+
+Para usar SSTV con esta versión, selecciona FM simplex de 144 a 148 MHz con transmisión habilitada y tiempo máximo suficiente. Antes de emitir, comprueba la frecuencia, tu autorización y que el canal esté libre. Debes confirmar con **#** en la radio y mantener pulsado el PTT físico. Al soltarlo se detiene la emisión. La app no activa el PTT por Bluetooth.
+
+## Desarrollo y verificación
+
+Usa Flutter 3.44.1 con los SDK de las plataformas que necesites. Desde la raíz del repositorio ejecuta
 
 ```sh
-flutter pub get
-flutter test
+flutter pub get --enforce-lockfile
+flutter analyze
+flutter test --no-pub
 flutter run
 ```
 
-Las pruebas de red se ejecutan en la interfaz local con datos sintéticos. Evita publicar archivos de programación, credenciales de hotspot o imágenes personales en incidencias y solicitudes de cambios.
+Las pruebas incluyen la comparación de 128 ráfagas DMR con vectores de referencia, un servidor UDP local, sesiones de enlace simuladas, edición con confirmación, imágenes SSTV y tamaños de pantalla variados. Usan datos ficticios. Las pruebas de banco no garantizan acceso a una cuenta o un servidor en particular. No publiques perfiles, direcciones de dispositivos, credenciales ni fotos personales en incidencias.
 
-La compilación para iOS se realiza en el flujo manual de GitHub Actions con Xcode 26. La firma y la entrega a TestFlight se hacen por separado. El flujo no necesita claves de Apple.
+Para iOS se compila en el flujo manual de GitHub Actions con Xcode 26. La firma y la entrega a TestFlight se hacen por separado. Para Android, una compilación de distribución puede usar un almacén local con alias `rosa-link` a través de las variables `ROSA_ANDROID_KEYSTORE` y `ROSA_ANDROID_PASSWORD`. Mantén todo el material de firma fuera del repositorio.
 
 ## Licencia y créditos
 
-Rosa Link se distribuye bajo GPLv3. La codificación de ráfagas DMR se adaptó a Dart a partir de Rosa, basada en el firmware de Hertzz58 para RT-950 Pro. Consulta [LICENSE](LICENSE).
+Rosa Link se distribuye bajo GPLv3 o posterior. La codificación de ráfagas DMR se adaptó a Dart a partir de Rosa, basada en el firmware de Hertzz58 para RT-950 Pro. Consulta [LICENSE](LICENSE). Este proyecto es independiente de Radtel, BrandMeister y TGIF.

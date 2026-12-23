@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'dart:ui' as ui;
+import 'package:rosa_link/main.dart';
+import 'package:rosa_link/radio/memory.dart';
+import 'package:rosa_link/views/editor.dart';
+import 'package:rosa_link/views/pair.dart';
+import 'bench.dart';
+
+final path = Platform.environment['ROSA_SCREENSHOTS'];
+Future<void> frame(WidgetTester t, String name) async {
+  if (path == null) return;
+  await t.pump();
+  final b = t.renderObject<RenderRepaintBoundary>(
+    find.byKey(const Key('capture')),
+  );
+  await t.runAsync(() async {
+    final out = await b.toImage(
+      pixelRatio: Platform.environment.containsKey("ROSA_HD") ? 2 : 1,
+    );
+    final bytes = await out.toByteData(format: ui.ImageByteFormat.png);
+    File('$path/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    out.dispose();
+  });
+}
+
+Future<void> tap(WidgetTester t, String s) async {
+  if (find.text(s).evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      find.text(s),
+      240,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 12,
+    );
+  }
+  final a = find.text(s).last;
+  await t.ensureVisible(a);
+  await t.pump();
+  await t.tap(a);
+  await t.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 6),
+  );
+}
+
+Future<void> screen(WidgetTester t, Size size, double scale) async {
+  t.view.devicePixelRatio = 1;
+  t.view.physicalSize = size;
+  t.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(() {
+    t.view.resetDevicePixelRatio();
+    t.view.resetPhysicalSize();
+    t.platformDispatcher.clearTextScaleFactorTestValue();
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final sdk = Platform.environment['FLUTTER_ROOT'];
+    final folder = '$sdk/bin/cache/artifacts/material_fonts';
+    final fonts =
+        Platform.environment['ROSA_FONT'] ??
+        (File('$folder/Roboto-Regular.ttf').existsSync()
+            ? '$folder/Roboto-Regular.ttf;$folder/Roboto-Bold.ttf'
+            : null);
+    if (fonts != null) {
+      final icons = FontLoader('MaterialIcons')
+        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+      await icons.load();
+      for (final name in [
+        'Roboto',
+        'Segoe UI',
+        '.SF Pro Text',
+        '.SF Pro Display',
+      ]) {
+        final loader = FontLoader(name);
+        for (final f in fonts.split(';')) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(File(f).readAsBytesSync())),
+          );
+        }
+        await loader.load();
+      }
+    }
+  });
+  testWidgets('search, link, tune an exact VFO, memories and screens', (
+    t,
+  ) async {
+    await screen(t, const Size(393, 852), 1);
+    final p = BenchPipe(), app = demo(p);
+    addTearDown(app.dispose);
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: const Key('capture'),
+        child: RosaLink(station: app),
+      ),
+    );
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(find.byType(PairPage), findsOneWidget);
+    await frame(t, '01-Enlace');
+    await tap(t, 'Buscar por Bluetooth');
+    await tap(t, 'RT-950 Pro');
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(app.online, isTrue);
+    expect(app.channels.length, 7);
+    await frame(t, '02-Radio');
+    await tap(t, 'VFO A');
+    await tap(t, 'Frecuencia y modo');
+    await t.enterText(find.byType(TextField).last, '392,400');
+    await tap(t, 'Aplicar en VFO A');
+    expect(app.status!.rx, 392400000);
+    await t.ensureVisible(find.byTooltip('Subir un paso'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Subir un paso'));
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(app.status!.rx, 392412500);
+    await t.drag(find.byType(ListView).first, const Offset(0, 400));
+    await t.pumpAndSettle();
+    await frame(t, '03-VFO');
+    await tap(t, 'Canales');
+    await frame(t, '04-Canales');
+    final edit = find.byTooltip('Editar canal 7');
+    await t.ensureVisible(edit);
+    await t.tap(edit);
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(find.byType(MemoryEditor), findsOneWidget);
+    await tap(t, 'Eco');
+    await frame(t, '05-DSTAR');
+    await tap(t, 'Revisar cambios');
+    await frame(t, '06-Revisar');
+    await tap(t, 'Enviar a la Radtel');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(p.records[7]!.ur, '       E');
+    expect(p.saves, 1);
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    await tap(t, 'DMR');
+    await frame(t, '07-Hotspot');
+    await tap(t, 'TGIF');
+    expect(find.text('TGIF'), findsOneWidget);
+    await tap(t, 'SSTV');
+    await frame(t, '08-SSTV');
+    await tap(t, 'PD120');
+    await t.tap(find.byTooltip('Ajustes'));
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    await frame(t, '09-Ajustes');
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    app.disconnect();
+    await t.pump();
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(find.text('Enlazar radio'), findsOneWidget);
+  });
+  for (final (size, scale) in [
+    (const Size(320, 568), 1.0),
+    (const Size(375, 812), 2.0),
+    (const Size(1024, 768), 1.0),
+  ]) {
+    testWidgets('usable navigation and editor $size text $scale', (t) async {
+      await screen(t, size, scale);
+      final p = BenchPipe(), app = demo(p);
+      addTearDown(app.dispose);
+      await t.pumpWidget(
+        RepaintBoundary(
+          key: const Key('capture'),
+          child: RosaLink(station: app, themeMode: ThemeMode.dark),
+        ),
+      );
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+      await app.connect(samplePeer);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+      expect(app.online, isTrue);
+      await frame(t, '10-Oscuro-${size.width.toInt()}');
+      await tap(t, 'DMR');
+      await tap(t, 'Servidor y ranura');
+      await tap(t, 'SSTV');
+      await tap(t, 'Canales');
+      await t.ensureVisible(find.byTooltip('Editar canal 2'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Editar canal 2'));
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+      expect(find.text('Editar canal'), findsOneWidget);
+      t.state<NavigatorState>(find.byType(Navigator)).pop();
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+      app.disconnect();
+      await t.pump();
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+    });
+  }
+  testWidgets('all native modes can open without modifying the profile', (
+    t,
+  ) async {
+    await screen(t, const Size(390, 844), 1);
+    final p = BenchPipe(), app = demo(p);
+    await t.pumpWidget(const MaterialApp(home: SizedBox()));
+    app.connect(samplePeer);
+    await t.pump();
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    for (int i = 0; i < modeNames.length; i++) {
+      final r = sample(9, 'Test', i, 145500000)..flag(2, true);
+      await t.pumpWidget(
+        MaterialApp(home: MemoryEditor(app, r, key: ValueKey(i))),
+      );
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 6),
+      );
+      expect(find.text('Editar canal'), findsOneWidget);
+    }
+    expect(p.saves, 0);
+    await t.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+}
