@@ -21,6 +21,12 @@ En **Hotspot** elige BrandMeister o TGIF, comprueba el servidor, el ID DMR, el s
 
 Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz Homebrew por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. El cambio de aplicación o la pérdida de enlace pueden interrumpir la sesión.
 
+### Si el servidor rechaza el registro
+
+La compilación 4 anuncia un terminal simplex DMO. El registro Homebrew usa 438.800 MHz como referencia virtual de entrada y salida. Ese valor no modifica la sintonía ni la potencia de la Radtel. La ranura de voz TS1 o TS2 y el código de color se seleccionan por separado en **Servidor y ranura**.
+
+Si el registro se detiene, comprueba el servidor y el sufijo. Elige un sufijo distinto del de cualquier otro hotspot conectado a la misma red con tu ID. La respuesta `MSTNAK` tras `RPTC` indica un rechazo al registrar el terminal una vez aceptada la autenticación. `MSTCL` indica que el servidor cerró la sesión. En ambos casos se puede reintentar sin volver a enlazar por Bluetooth. Si necesitas ayuda, incluye la versión, la red, la ranura y el código que ves. Conserva la clave en el teléfono.
+
 ## Fotos SSTV
 
 Elige una foto y revisa el encuadre y la etiqueta antes de transferirla. Robot 36 usa **320 × 240** píxeles y PD120 **640 × 496**. El redimensionado y la compresión se hacen en el teléfono. La imagen preparada se transfiere a la RAM de la radio.

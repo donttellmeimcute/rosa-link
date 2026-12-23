@@ -72,25 +72,28 @@ class RadioAccount {
   Uint8List _head(String command) =>
       Uint8List.fromList([...ascii.encode(command), ...idBytes(terminal)]);
 
-  // Homebrew 294 byte config payload, no position, no antenna in network mode.
+  // Homebrew's fixed 294-byte configuration payload describes a terminal,
+  // not the channel selected on the handheld. Use the same nominal simplex
+  // reference as software DMO clients. Never pass it to the VFO or the PA.
+  static const _referenceHz = '438800000';
   Uint8List config() {
     String pad(String value, int length) =>
         value.padRight(length).substring(0, length);
     final values = [
       pad(callsign, 8),
-      '000000000',
-      '000000000',
-      '00',
+      _referenceHz, // 16..24 RX
+      _referenceHz, // 25..33 TX
+      '01', // Nominal protocol field only. No RF is generated.
       color.toString().padLeft(2, '0'),
       '0.000000',
       '0.0000000',
       '000',
-      pad('', 20),
-      pad('Internet terminal', 19),
-      slot.toString(),
-      pad('', 124),
-      pad('Rosa Link 0.1', 40),
-      pad('RT950 Pro BLE', 40),
+      pad('Internet', 20),
+      pad('BLE terminal, no RF', 19),
+      '4', // Offset 97 is simplex/DMO. TS1/TS2 goes in DMRD byte 15 only.
+      pad('https://github.com/donttellmeimcute/rosa-link', 124),
+      pad('RosaLink-0.1.0', 40),
+      pad('MMDVM_RosaLink_RT950Pro_BLE', 40),
     ];
     final raw = Uint8List.fromList([
       ..._head('RPTC'),
@@ -316,12 +319,22 @@ class Homebrew {
   }
 
   void _receive(Uint8List raw) {
-    if (_has(raw, 'MSTNAK') || _has(raw, 'MSTCL')) {
+    final closed = _has(raw, 'MSTCL');
+    if (_has(raw, 'MSTNAK') || closed) {
+      final answer = closed ? 'MSTCL' : 'MSTNAK';
+      final network = account.provider.title;
+      final hint =
+          'Comprueba que el sufijo no esté en uso y que el servidor admita terminales DMO.';
       _fail(switch (_phase) {
-        NetPhase.authenticating => 'Clave de hotspot rechazada',
-        NetPhase.login => 'La red rechazó el ID o el acceso',
-        NetPhase.configuring => 'El servidor rechazó los ajustes',
-        _ => 'El servidor cerró la sesión',
+        NetPhase.configuring =>
+          closed
+              ? '$network cerró la conexión durante el registro ($answer tras RPTC). $hint'
+              : '$network rechazó el registro del terminal ($answer tras RPTC). $hint',
+        NetPhase.authenticating when !closed =>
+          'La red rechazó la clave de hotspot ($answer tras RPTK).',
+        NetPhase.login when !closed =>
+          'La red rechazó el ID o el acceso ($answer tras RPTL).',
+        _ => 'El servidor cerró la sesión ($answer).',
       });
       return;
     }

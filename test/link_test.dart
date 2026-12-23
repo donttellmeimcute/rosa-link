@@ -10,6 +10,16 @@ import 'package:rosa_link/radio/protocol.dart';
 import 'bench.dart';
 import 'network_test.dart' show LocalMaster, account, until;
 
+class _TestVault extends Vault {
+  int writes = 0;
+
+  @override
+  Future<void> save(RadioAccount a, String pwd) async {
+    expect(pwd, 'test-only');
+    writes++;
+  }
+}
+
 void main() {
   test('BLE recognises both data services, no arbitrary advertisements', () {
     expect(RadioBle.recognized('', ['FFE0']), isTrue);
@@ -155,6 +165,45 @@ void main() {
     expect(p.commands.every((x) => x <= 11 || x >= 32 && x <= 35), isTrue);
   });
   for (final provider in Provider.values) {
+    test(
+      '${provider.title} rejected RPTC leaves Bluetooth ready for a clean retry',
+      () async {
+        final master = await LocalMaster.start();
+        addTearDown(master.udp.close);
+        master.registrationReply = 'MSTNAK';
+        final p = BenchPipe(), vault = _TestVault();
+        final app = RadioController(
+          vault: vault,
+          open: (_) async => p,
+          discover: (found, {cancel}) async {
+            found(samplePeer);
+          },
+        );
+        addTearDown(app.dispose);
+        await app.scan();
+        await app.connect(app.peers.values.single);
+        await until(() => !app.readingList);
+        final profile = account(master.udp.port, network: provider);
+        await app.startNetwork(profile, 'test-only', remember: true);
+        await until(() => app.phase == NetPhase.failed && !app.locked);
+        expect(app.networkMessage, contains('MSTNAK tras RPTC'));
+        expect(app.online, true);
+        expect(app.live, false);
+        expect(p.flags, 0);
+        expect(p.commands, isNot(contains(Op.internet)));
+        expect(master.voice, isEmpty);
+        expect(vault.writes, 0);
+        master.registrationReply = null;
+        await app.startNetwork(profile, 'test-only', remember: true);
+        await until(() => app.live && vault.writes == 1);
+        expect(app.networkMessage, isNull);
+        expect(master.requests.where((c) => c == 'RPTC'), hasLength(2));
+        await app.stopNetwork();
+        expect(app.online, true);
+        expect(app.live, false);
+        expect(p.flags, 0);
+      },
+    );
     test(
       '${provider.title} full local bridge, PTT, incoming, and lost BLE',
       () async {

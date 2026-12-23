@@ -12,7 +12,7 @@ String phaseLabel(NetPhase s) => switch (s) {
   NetPhase.resolving => 'Buscando el servidor…',
   NetPhase.login => 'Enviando el ID…',
   NetPhase.authenticating => 'Validando la clave…',
-  NetPhase.configuring => 'Configurando la sesión…',
+  NetPhase.configuring => 'Registrando el terminal DMR…',
   NetPhase.online => 'Preparando la radio…',
   NetPhase.failed => 'Conexión interrumpida',
 };
@@ -301,7 +301,9 @@ class _HotspotPageState extends State<HotspotPage> {
               children: [
                 ListTile(
                   title: const Text('Servidor y ranura'),
-                  subtitle: Caption('${server.text}  ·  TS$slot  ·  CC$color'),
+                  subtitle: Caption(
+                    '${server.text}  ·  ID ${s.id}-${suffix.text.padLeft(2, '0')}  ·  TS$slot  ·  CC$color',
+                  ),
                   trailing: Icon(
                     advanced
                         ? Icons.expand_less_rounded
@@ -353,7 +355,7 @@ class _HotspotPageState extends State<HotspotPage> {
                         ),
                         const SizedBox(height: 10),
                         const Caption(
-                          'Elige un sufijo de dos cifras distinto del que usa tu Pi-Star. Usa un servidor de confianza.',
+                          'Usa un sufijo distinto al de tu Pi-Star. El registro DMO declara 438.800 MHz como referencia virtual. El VFO se conserva y la antena queda inactiva.',
                         ),
                         TextButton(
                           onPressed: () => setState(() {

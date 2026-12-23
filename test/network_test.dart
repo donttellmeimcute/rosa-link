@@ -12,6 +12,45 @@ class LocalMaster {
   final List<Uint8List> voice = [];
   Datagram? peer;
   bool nak = false, pong = true, silent = false;
+  String? registrationReply;
+  final registrationErrors = <String>[];
+
+  // Exercise the fixed wire offsets independently of RadioAccount.config().
+  // This is a strict simplex test peer, not a copy of any network's rules.
+  static String? checkSimplex(Uint8List bytes) {
+    if (bytes.length != 302) return 'length';
+    String field(int begin, int end) => ascii.decode(bytes.sublist(begin, end));
+    if (field(0, 4) != 'RPTC' ||
+        ByteData.sublistView(bytes).getUint32(4) != 123456707) {
+      return 'peer';
+    }
+    if (field(8, 16) != 'N0TEST  ') return 'callsign';
+    final rx = int.tryParse(field(16, 25));
+    if (rx == null ||
+        rx < 430000000 ||
+        rx >= 450000000 ||
+        field(16, 25) != field(25, 34)) {
+      return 'simplex frequency';
+    }
+    if (field(34, 36) != '01') return 'power field';
+    if (!RegExp(r'^(0[0-9]|1[0-5])$').hasMatch(field(36, 38))) return 'color';
+    if (field(38, 58) != '0.0000000.0000000000') return 'coordinates or height';
+    if (field(58, 78).trim() != 'Internet' ||
+        field(78, 97) != 'BLE terminal, no RF') {
+      return 'terminal description';
+    }
+    if (field(97, 98) != '4') return 'DMO';
+    if (field(98, 222).trim() !=
+        'https://github.com/donttellmeimcute/rosa-link') {
+      return 'project URL';
+    }
+    if (!field(222, 262).startsWith('RosaLink') ||
+        !field(262, 302).contains('RT950')) {
+      return 'identity';
+    }
+    return null;
+  }
+
   LocalMaster(this.udp) {
     udp.writeEventsEnabled = false;
     udp.listen((event) {
@@ -47,10 +86,11 @@ class LocalMaster {
             expect(data.sublist(8), digest.bytes);
             send([...ascii.encode(nak ? 'MSTNAK' : 'RPTACK'), ...id]);
           case 'RPTC':
-            expect(data.length, 302);
-            expect(ascii.decode(data.sublist(8, 16)), 'N0TEST  ');
-            expect(data[97], 50);
-            send([...ascii.encode('RPTACK'), ...id]);
+            final problem = checkSimplex(data);
+            if (problem != null) registrationErrors.add(problem);
+            final response =
+                registrationReply ?? (problem == null ? 'RPTACK' : 'MSTNAK');
+            send([...ascii.encode(response), ...id]);
           case 'RPTP':
             expect(data, [...ascii.encode('RPTPING'), ...id]);
             if (pong) send([...ascii.encode('MSTPONG'), ...id]);
@@ -113,6 +153,28 @@ Future<void> until(bool Function() condition) async {
 }
 
 void main() {
+  test(
+    'DMO registration stays constant when the selected voice slot changes',
+    () {
+      final first = account(62031, slot: 1);
+      final second = account(62031);
+      final a = first.config(), b = second.config();
+      expect(LocalMaster.checkSimplex(a), isNull);
+      expect(a, b);
+      expect(ascii.decode(b.sublist(16, 38)), '4388000004388000000101');
+      expect(ascii.decode(b.sublist(97, 98)), '4');
+      for (final c in [first, second]) {
+        final frame = c.frame(1, 12345, 0x10, Uint8List(33));
+        expect(DmrFrame.parse(frame)!.slot, c.slot);
+        expect(DmrFrame.parse(frame)!.private, true);
+      }
+      final old = Uint8List.fromList(b)
+        ..fillRange(16, 36, 48)
+        ..[97] = 50;
+      expect(LocalMaster.checkSimplex(old), 'simplex frequency');
+      expect(LocalMaster.checkSimplex(Uint8List.fromList(a)..[97] = 49), 'DMO');
+    },
+  );
   for (final network in Provider.values) {
     group(network.title, () {
       late LocalMaster m;
@@ -120,6 +182,7 @@ void main() {
       late RadioAccount cfg;
       late List<DmrFrame> received;
       late List<NetPhase> states;
+      String? failure;
       setUp(() async {
         m = await LocalMaster.start();
         cfg = account(m.udp.port, network: network);
@@ -127,7 +190,10 @@ void main() {
         states = [];
         h = Homebrew(
           cfg,
-          onState: (state, why) => states.add(state),
+          onState: (state, why) {
+            states.add(state);
+            if (state == NetPhase.failed) failure = why;
+          },
           onFrame: received.add,
           retry: const Duration(milliseconds: 100),
           heartbeat: const Duration(milliseconds: 55),
@@ -192,6 +258,28 @@ void main() {
           expect(h.send(3, 77, 0x10, codec.voice(0, audio)), false);
         },
       );
+      for (final reply in ['MSTNAK', 'MSTCL']) {
+        test(
+          'registration $reply is distinguished from a rejected key and never opens voice',
+          () async {
+            m.registrationReply = reply;
+            await h.connect('test-only');
+            await until(() => h.phase == NetPhase.failed);
+            expect(m.requests, ['RPTL', 'RPTK', 'RPTC']);
+            expect(m.registrationErrors, isEmpty);
+            expect(states, isNot(contains(NetPhase.online)));
+            expect(failure, contains(reply));
+            expect(failure, contains('RPTC'));
+            expect(failure, isNot(contains('test-only')));
+            expect(h.send(0, 7, 0x21, Uint8List(33)), isFalse);
+            expect(m.voice, isEmpty);
+            m.registrationReply = null;
+            await h.connect('test-only');
+            await until(() => h.connected);
+            expect(h.phase, NetPhase.online);
+          },
+        );
+      }
       test('NAK prevents configuration and closes the client', () async {
         m.nak = true;
         await h.connect('test-only');

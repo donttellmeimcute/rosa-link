@@ -177,7 +177,7 @@ class _HomeState extends State<_Home> {
                 Group(
                   children: [
                     ListTile(
-                      title: const Text('Rosa Link 0.1.0'),
+                      title: const Text('Rosa Link 0.1.0 (4)'),
                       subtitle: const Caption(
                         'GPLv3 · DMR basado en Rosa y Hertzz58',
                       ),
@@ -185,7 +185,7 @@ class _HomeState extends State<_Home> {
                       onTap: () => showLicensePage(
                         context: ctx,
                         applicationName: 'Rosa Link',
-                        applicationVersion: '0.1.0',
+                        applicationVersion: '0.1.0 (4)',
                         applicationIcon: const RoseMark(size: 70),
                       ),
                     ),
