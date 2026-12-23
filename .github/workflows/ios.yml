@@ -6,17 +6,21 @@ on:
         description: Comprobar plugins y Xcode, sin generar un paquete distribuible
         type: boolean
         default: true
-      alternate:
-        description: Usar macOS 15 con Xcode 26 si macOS 26 no tiene capacidad disponible
-        type: boolean
-        default: false
+      host:
+        description: Mac de GitHub con Xcode 26 para compilar la versión indicada en pubspec.yaml
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: ${{ inputs.alternate && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.host == 'macos-15-intel' && 'macos-15-intel' || inputs.host == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 35
     env:
       FLUTTER_SUPPRESS_ANALYTICS: true
