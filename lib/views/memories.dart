@@ -40,6 +40,8 @@ class _MemoriesPageState extends State<MemoriesPage> {
         await app.readChannels();
         return;
       }
+      // A previous save notice would cover the next editor's review button.
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       final done = await Navigator.push<bool>(
         context,
         MaterialPageRoute(builder: (_) => MemoryEditor(app, current)),
@@ -84,7 +86,8 @@ class _MemoriesPageState extends State<MemoriesPage> {
               (x) =>
                   '${memoryNo(x.index)} ${x.name} ${formatMHz(x.rx)} ${modeName(x.mode)}'
                       .toLowerCase()
-                      .contains(filter),
+                      .contains(filter) ||
+                  x.tx != 0 && formatMHz(x.tx).contains(filter),
             )
             .toList()
           ..sort((a, b) => a.index.compareTo(b.index));
@@ -178,8 +181,8 @@ class _MemoriesPageState extends State<MemoriesPage> {
                         app.readingList
                             ? 'Leyendo memorias…  ${app.channels.length}'
                             : filter.isEmpty
-                            ? '${rows.length} memorias   ·   Toca un canal para sintonizar'
-                            : '${rows.length} coincidencias',
+                            ? '${rows.length} memoria${rows.length == 1 ? '' : 's'}   ·   Toca un canal para sintonizar'
+                            : '${rows.length} coincidencia${rows.length == 1 ? '' : 's'}',
                       ),
                       if (app.readingList || loading) ...[
                         const SizedBox(height: 8),

@@ -34,6 +34,7 @@ class ChannelLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final split = item.tx != 0 && item.tx != item.rx;
     return Material(
       color: current ? c.tint.withValues(alpha: .54) : Colors.transparent,
       child: Row(
@@ -80,9 +81,15 @@ class ChannelLine extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Caption(
-                              '${formatMHz(item.rx)}  ·  ${modeName(item.mode)}${item.tx == 0 ? '  ·  Solo RX' : ''}',
-                            ),
+                            if (split) ...[
+                              Caption(
+                                'RX ${formatMHz(item.rx)}  ·  ${modeName(item.mode)}',
+                              ),
+                              Caption('TX ${formatMHz(item.tx)} MHz'),
+                            ] else
+                              Caption(
+                                '${formatMHz(item.rx)}  ·  ${modeName(item.mode)}${item.tx == 0 ? '  ·  Solo RX' : ''}',
+                              ),
                           ],
                         ),
                       ),

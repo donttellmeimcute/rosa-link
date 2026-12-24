@@ -194,6 +194,90 @@ void main() {
     );
     expect(find.text('Enlazar radio'), findsOneWidget);
   });
+  testWidgets('split, power and simplex preserve routed D-STAR records', (
+    t,
+  ) async {
+    await screen(t, const Size(393, 852), 1);
+    final p = BenchPipe()..firmware = '1.47t';
+    final app = demo(p);
+    addTearDown(app.dispose);
+    // This older codeplug stores lower-case ASCII and an unpadded suffix.
+    final old = p.records[7]!
+      ..route('E', 'N0TEST B', 'N0TEST G', 'AB')
+      ..text(36, 10, 'n0test')
+      ..text(72, 16, 'n0test bn0test g', pad: true)
+      ..text(92, 4, 'ab')
+      ..flag(16, true)
+      ..bytes[101] = 99;
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: const Key('capture'),
+        child: RosaLink(station: app),
+      ),
+    );
+    await t.pumpAndSettle();
+    await app.connect(samplePeer);
+    await t.pumpAndSettle();
+    await tap(t, 'Canales');
+    Future<void> edit() async {
+      final button = find.byTooltip('Editar canal 7');
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+    }
+
+    Finder frequency(String label) => find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == label,
+    );
+    await edit();
+    expect(frequency('TX en MHz'), findsNothing);
+    await tap(t, 'Separar RX y TX');
+    await t.enterText(frequency('TX en MHz'), '144,90001');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
+    final power = find.ancestor(
+      of: find.text('Baja'),
+      matching: find.byType(DropdownButtonFormField<int>),
+    );
+    await Scrollable.ensureVisible(t.element(power), alignment: .45);
+    await t.pumpAndSettle();
+    await t.tap(power);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Media').last);
+    await t.pumpAndSettle();
+    await frame(t, '07-Repetidor');
+    await tap(t, 'Revisar cambios');
+    expect(find.text('144.90001 MHz · Media'), findsOneWidget);
+    expect(p.saves, 0);
+    await tap(t, 'Enviar a la Radtel');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    final expected = old.copy()
+      ..set32(8, 144900010)
+      ..bytes[2] = 1;
+    expect(p.records[7]!.bytes, expected.bytes);
+    expect(app.channels[7]!.tx, expected.tx);
+    expect(app.channels[7]!.power, 1);
+    await edit();
+    await t.enterText(frequency('RX en MHz'), '145.0125');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
+    await tap(t, 'Separar RX y TX');
+    expect(frequency('TX en MHz'), findsNothing);
+    await tap(t, 'Revisar cambios');
+    expect(find.text('145.0125 MHz · Media'), findsOneWidget);
+    await frame(t, '08-Simplex');
+    await tap(t, 'Enviar a la Radtel');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expected
+      ..set32(4, 145012500)
+      ..set32(8, 145012500);
+    expect(p.records[7]!.bytes, expected.bytes);
+    expect(p.saves, 2);
+    app.disconnect();
+    await t.pumpAndSettle();
+  });
   for (final (size, scale) in [
     (const Size(320, 568), 1.0),
     (const Size(375, 812), 2.0),
@@ -226,6 +310,16 @@ void main() {
       await tap(t, 'Servidor y conexión');
       await tap(t, 'SSTV');
       await tap(t, 'Canales');
+      final filter = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == 'Nombre, MHz o modo',
+      );
+      await t.enterText(filter, '432,000');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      expect(find.text('TX 432.000 MHz'), findsOneWidget);
+      expect(find.text('1 coincidencia'), findsOneWidget);
+      expect(find.byTooltip('Editar canal 1'), findsNothing);
+      await frame(t, '11-Filtro-TX-${size.width.toInt()}');
       await t.ensureVisible(find.byTooltip('Editar canal 2'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Editar canal 2'));

@@ -53,6 +53,7 @@ class RadioLink {
   Stream<Packet> get events => _events.stream;
   void Function()? onLost;
   void Function(Snapshot)? onStatus;
+  String? _firmware;
   bool _closed = false,
       _paired = false,
       _uploading = false,
@@ -152,6 +153,7 @@ class RadioLink {
       try {
         final raw = await _request(Op.hello, [1], attempts: 1, timeout: 600);
         final view = Snapshot.parse(raw);
+        _firmware = view.version;
         _paired = true;
         _linked = view.linked;
         _ping = Timer.periodic(
@@ -261,7 +263,7 @@ class RadioLink {
         changed.generation != original.generation) {
       throw LinkError.code(7);
     }
-    final next = changed.copy()..validate();
+    final next = changed.copy()..validate(firmware: _firmware);
     if (original.same(next)) {
       throw const LinkError('No hay cambios para guardar');
     }

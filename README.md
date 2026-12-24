@@ -15,6 +15,10 @@ La app permite ver el estado de la radio, seleccionar una memoria y sintonizar l
 
 En **Canales** elige una memoria para editarla o una posición libre. El formulario se adapta al modo, incluido YOURCALL de ocho posiciones en D‑STAR. Comprueba los cambios y envíalos. La radio exige una pulsación física de **#** para guardar. **Back** cancela. Tras la confirmación, Rosa Link relee el registro de 128 bytes. Si se pierde la conexión durante el guardado, vuelve a leer la memoria antes de repetirlo. Conserva una copia de seguridad del perfil.
 
+Para un repetidor, desactiva **Solo recepción**, activa **Separar RX y TX** e introduce la frecuencia de transmisión de la radio en MHz. Ambas frecuencias deben estar en la misma banda (136–174 o 400–480 MHz) y usar pasos de 10 Hz. En simplex deja **Separar RX y TX** desactivado para que la transmisión siga a la recepción. Elige **Potencia** baja, media o alta en cada memoria.
+
+Rosa 1.47t añade frecuencias separadas para M17, P25 convencional, YSF DN y VW y D‑STAR. FM, DMR, DMR invertido y NXDN48/96 ya admitían esa opción. Desde la 1.47t se aplica la potencia de la memoria también en digital. En versiones anteriores la potencia digital se ajusta en la radio. Para configurar una frecuencia TX distinta en el VFO usa **\* → 9** en la radio con Rosa 1.47t.
+
 ## Voz DMR por internet
 
 Enlaza la Radtel con **\* → 0** y confirma en la radio el código que muestra el teléfono. En **DMR** selecciona la red y revisa el ID de la Radtel.

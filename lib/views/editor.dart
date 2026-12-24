@@ -81,6 +81,7 @@ class _MemoryEditorState extends State<MemoryEditor> {
   final f = <String, TextEditingController>{};
   final scroll = ScrollController();
   bool saving = false;
+  bool separateTx = false;
   String? error;
   Memory? review;
   @override
@@ -112,7 +113,8 @@ class _MemoryEditorState extends State<MemoryEditor> {
   }
 
   void populate() {
-    f['tx']!.text = row.tx == 0 ? f['rx']!.text : formatMHz(row.tx);
+    separateTx = row.mode >= 13 || row.tx != 0 && row.tx != row.rx;
+    f['tx']!.text = separateTx && row.tx != 0 ? formatMHz(row.tx) : '';
     f['dest']!.text = '${row.dest}';
     f['id']!.text = '${row.source}';
     f['txNac']!.text = _hex(row.txNac, 3);
@@ -147,7 +149,15 @@ class _MemoryEditorState extends State<MemoryEditor> {
   void pickMode(int i) {
     if (row.mode == i) return;
     setState(() {
-      if (i == widget.original.mode && widget.original.valid) {
+      error = null;
+      if (row.sharesSettingsWith(i)) {
+        // Inversion, voice width and NXDN rate keep the same channel fields.
+        row.setMode(i);
+        return;
+      }
+      if (widget.original.valid &&
+          (i == widget.original.mode ||
+              widget.original.sharesSettingsWith(i))) {
         final base = widget.original.bytes;
         row.bytes.setRange(12, 28, base, 12);
         row.bytes.setRange(29, 56, base, 29);
@@ -162,7 +172,6 @@ class _MemoryEditorState extends State<MemoryEditor> {
         if (row.rxOnly) row.set32(8, 0);
       }
       populate();
-      error = null;
     });
   }
 
@@ -181,7 +190,15 @@ class _MemoryEditorState extends State<MemoryEditor> {
     }
     r.text(56, 16, getText('name'));
     r.set32(4, parseMHz(getText('rx')));
-    if (!r.rxOnly) r.set32(8, parseMHz(getText('tx')));
+    if (!r.rxOnly) {
+      final tx = separateTx ? parseMHz(getText('tx')) : r.rx;
+      if (separateTx && tx == r.rx && m < 13) {
+        throw const FormatException(
+          'Introduce otra frecuencia TX o desactiva «Separar RX y TX»',
+        );
+      }
+      r.set32(8, tx);
+    }
     if (_ids(m)) {
       final id = value('id', 0xffffff, 'ID local'),
           dst = value('dest', 0xffffff, 'Destino');
@@ -228,7 +245,7 @@ class _MemoryEditorState extends State<MemoryEditor> {
           !RegExp(r'^[A-Z0-9/ -]*$').hasMatch(call)) {
         throw const FormatException('Revisa tu indicativo');
       }
-      r.text(36, 10, call);
+      if (getText('call') != r.call) r.text(36, 10, call);
     }
     if (m == 9) {
       r.route(f['ur']!.text, getText('r1'), getText('r2'), getText('suffix'));
@@ -238,7 +255,7 @@ class _MemoryEditorState extends State<MemoryEditor> {
       if (to.length > 9 || !RegExp(r'^[A-Z0-9@/ .-]*$').hasMatch(to)) {
         throw const FormatException('Revisa el destino M17');
       }
-      r.text(46, 10, to);
+      if (getText('ur') != r.target) r.text(46, 10, to);
     }
     if (m >= 4) {
       ByteData.sublistView(b).setInt16(
@@ -247,7 +264,7 @@ class _MemoryEditorState extends State<MemoryEditor> {
         Endian.little,
       );
     }
-    r.validate();
+    r.validate(firmware: widget.app.status?.version);
     return r;
   }
 
@@ -339,6 +356,9 @@ class _MemoryEditorState extends State<MemoryEditor> {
   List<Widget> get fields {
     const gap = SizedBox(height: 14);
     final m = row.mode, b = row.bytes;
+    final firmware = widget.app.status?.version;
+    final canSplit = supportsSplit(m, firmware);
+    final power = option('Potencia', 2, powerNames.asMap());
     return [
       field('Nombre', 'name', limit: 16),
       gap,
@@ -352,21 +372,42 @@ class _MemoryEditorState extends State<MemoryEditor> {
           if (!row.rxOnly && m != 1 && m != 2 && m != 3)
             toggle('Bloquear si está ocupado', 16),
           toggle('Incluir en escaneo', 8),
+          if (!row.rxOnly && m < 13 && (canSplit || separateTx))
+            SwitchListTile.adaptive(
+              title: const Text('Separar RX y TX'),
+              subtitle: Text(separateTx ? 'Repetidor' : 'TX sigue a RX'),
+              activeTrackColor: context.colors.brand,
+              value: separateTx,
+              onChanged: (v) => setState(() => separateTx = v),
+            ),
         ],
       ),
       if (!row.rxOnly) ...[
         gap,
-        FormPair(
-          field('TX en MHz', 'tx', mhz: true, limit: 11),
-          option('Potencia', 2, powerNames.asMap()),
-        ),
-        TextButton.icon(
-          onPressed: () => setState(() => f['tx']!.text = f['rx']!.text),
-          icon: const Icon(Icons.content_copy_rounded, size: 18),
-          label: const Text('Igualar TX a RX'),
-        ),
+        if (separateTx) ...[
+          FormPair(field('TX en MHz', 'tx', mhz: true, limit: 11), power),
+          const SizedBox(height: 6),
+          const Caption(
+            'RX y TX en la misma banda, 136–174 o 400–480 MHz, en pasos de 10 Hz.',
+          ),
+        ] else
+          power,
+        if (!canSplit && m >= 4) ...[
+          const SizedBox(height: 6),
+          Caption(
+            'Para separar RX y TX en ${modeName(m)} usa Rosa 1.47t o posterior.',
+          ),
+        ],
+        if (m >= 4 && !hasExtendedSplits(firmware)) ...[
+          const SizedBox(height: 6),
+          const Caption(
+            'La potencia se guarda en la memoria. Rosa la aplica en digital desde la versión 1.47t.',
+          ),
+        ],
       ],
-      if (m != widget.original.mode && widget.original.valid)
+      if (m != widget.original.mode &&
+          widget.original.valid &&
+          !widget.original.sharesSettingsWith(m))
         const Notice(
           'Al cambiar de modo se reinician las opciones digitales del canal. Verifica los datos antes de guardar.',
           warning: false,

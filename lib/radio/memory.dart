@@ -184,6 +184,27 @@ const dcs = [
 bool portableBand(int hz) =>
     (hz >= 136000000 && hz <= 174000000) ||
     (hz >= 400000000 && hz <= 480000000);
+
+// The firmware version comes from the confirmed BLE session, never from
+// the app version. An unrecognised build keeps the original channel rules.
+bool hasExtendedSplits(String? firmware) {
+  final match = RegExp(
+    r'^(\d+)\.(\d+)(?:([a-z])\d*)?$',
+  ).firstMatch(firmware?.trim().toLowerCase() ?? '');
+  if (match == null) return false;
+  final major = int.tryParse(match[1]!), minor = int.tryParse(match[2]!);
+  if (major == null || minor == null) return false;
+  if (major != 1) return major > 1;
+  if (minor != 47) return minor > 47;
+  return (match[3] ?? '').compareTo('t') >= 0;
+}
+
+bool supportsSplit(int mode, String? firmware) => switch (mode) {
+  0 || 5 || 6 || 11 || 12 || 13 || 14 => true,
+  4 || 7 || 8 || 9 || 10 => hasExtendedSplits(firmware),
+  _ => false,
+};
+
 bool memoryBand(int hz) =>
     portableBand(hz) ||
     (hz >= 220000000 && hz <= 260000000) ||
@@ -319,6 +340,8 @@ class Memory {
     }
     final d = yourCall(destination);
     if (d != ur) text(46, 10, d);
+    // Keep compatible legacy spelling and padding on unrelated edits.
+    if (first == rpt1 && second == rpt2 && tag == suffix) return;
     if (a.trim() == rpt1 && b.trim() == rpt2 && post == suffix) return;
     text(72, 16, a + b, pad: true);
     text(92, 4, post, pad: true);
@@ -326,15 +349,17 @@ class Memory {
     bytes[127] = 83;
   }
 
+  bool sharesSettingsWith(int next) =>
+      (mode == 5 || mode == 6) && (next == 5 || next == 6) ||
+      (mode == 8 || mode == 10) && (next == 8 || next == 10) ||
+      (mode == 11 || mode == 12) && (next == 11 || next == 12);
+
   void setMode(int next) {
     if (next == mode) return;
     if (next < 0 || next >= modeNames.length) {
       throw const FormatException('Modo no disponible');
     }
-    final related =
-        (mode == 5 || mode == 6) && (next == 5 || next == 6) ||
-        (mode == 8 || mode == 10) && (next == 8 || next == 10) ||
-        (mode == 11 || mode == 12) && (next == 11 || next == 12);
+    final related = sharesSettingsWith(next);
     bytes[1] = next;
     if (related) return;
     flag(2, true);
@@ -353,7 +378,7 @@ class Memory {
     if (next == 4) text(46, 10, '@ALL');
   }
 
-  void validate() {
+  void validate({String? firmware}) {
     if (!valid ||
         mode >= modeNames.length ||
         power > 2 ||
@@ -386,13 +411,22 @@ class Memory {
           'Selecciona Solo RX o una frecuencia TX admitida',
         );
       }
-      if (mode >= 4 && ((tx < 400000000) != (rx < 400000000))) {
-        throw const FormatException('RX y TX deben estar en la misma banda');
-      }
-      if (mode >= 4 && mode < 11 && mode != 5 && mode != 6 && tx != rx) {
-        throw const FormatException(
-          'Este modo requiere la misma frecuencia RX y TX',
-        );
+      if (tx != rx) {
+        if (!supportsSplit(mode, firmware)) {
+          throw FormatException(
+            'Para separar RX y TX en ${modeName(mode)} necesitas Rosa 1.47t o posterior',
+          );
+        }
+        if (!portableBand(rx) || (tx < 400000000) != (rx < 400000000)) {
+          throw const FormatException(
+            'Usa RX y TX en la misma banda, 136–174 o 400–480 MHz',
+          );
+        }
+        if (rx % 10 != 0 || tx % 10 != 0) {
+          throw const FormatException(
+            'RX y TX deben ser múltiplos de 10 Hz. Usa hasta cinco decimales en MHz',
+          );
+        }
       }
       if (mode >= 11 &&
           (source == 0 || source == 0xffffff || dest == 0 || tx % 10 != 0)) {

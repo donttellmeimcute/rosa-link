@@ -38,6 +38,7 @@ class BenchPipe implements RadioPipe {
       hellos = 0,
       finish = 0;
   int frequency = 145500000, mode = 0;
+  String firmware = '1.47r';
   Uint8List? proposed;
   final picture = <int>[];
   final commands = <int>[];
@@ -68,12 +69,12 @@ class BenchPipe implements RadioPipe {
       ..setAll(12, le32(1234567))
       ..[16] = c?.mode ?? mode
       ..[17] = 84
-      ..[18] = 0
+      ..[18] = c?.power ?? 0
       ..setAll(19, le16(990))
       ..[21] = flags
       ..[22] = 0
       ..setAll(23, 'N0TEST'.codeUnits)
-      ..setAll(31, '1.47r'.codeUnits);
+      ..setAll(31, firmware.codeUnits);
     return b;
   }
 
