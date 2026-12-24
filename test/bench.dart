@@ -37,7 +37,7 @@ class BenchPipe implements RadioPipe {
       saves = 0,
       hellos = 0,
       finish = 0;
-  int frequency = 145500000, mode = 0;
+  int frequency = 145500000, mode = 0, offset = 0, imageError = 0;
   String firmware = '1.47r';
   Uint8List? proposed;
   final picture = <int>[];
@@ -65,7 +65,7 @@ class BenchPipe implements RadioPipe {
       ..[1] = vfo
       ..setAll(2, le16(index))
       ..setAll(4, le32(c?.rx ?? frequency))
-      ..setAll(8, le32(c?.tx ?? frequency))
+      ..setAll(8, le32(c?.tx ?? (frequency + offset)))
       ..setAll(12, le32(1234567))
       ..[16] = c?.mode ?? mode
       ..[17] = 84
@@ -168,6 +168,10 @@ class BenchPipe implements RadioPipe {
       case Op.finish:
         audio.add(q);
       case Op.image:
+        if (imageError != 0) {
+          reply([], imageError);
+          return;
+        }
         flags = 8;
         picture.clear();
         reply();

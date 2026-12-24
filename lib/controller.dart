@@ -258,13 +258,87 @@ class RadioController extends ChangeNotifier {
     }
   }
 
+  // Selecting a memory hides the previous VFO. Preserve both for the return trip.
+  ({Snapshot source, Snapshot dial})? _beforePhoto;
+  Snapshot? get photoSource => _beforePhoto?.source;
+  bool get photoReady {
+    final s = status;
+    return online &&
+        s != null &&
+        s.mode == 0 &&
+        s.rx == s.tx &&
+        validPhotoHz(s.rx) &&
+        (s.isVfo || current?.tx == s.rx);
+  }
+
+  static bool validPhotoHz(int hz) =>
+      hz >= 144000000 && hz < 148000000 && hz % 10 == 0;
+
+  Future<void> prepareFm(int hz) => _use((link) async {
+    if (!validPhotoHz(hz)) {
+      throw const FormatException(
+        'Usa de 144.000 a 147.99999 MHz en pasos de 10 Hz.',
+      );
+    }
+    final source = status!;
+    final dial = source.isVfo ? source : await link.setVfo(source.vfo, 0);
+    if (link != _link) return;
+    if (!dial.isVfo || dial.vfo != source.vfo) {
+      throw const LinkError('La Radtel no confirmó el VFO seleccionado.');
+    }
+    _beforePhoto ??= (source: source, dial: dial);
+    if (dial.tx != dial.rx) {
+      throw const LinkError(
+        'Este VFO tiene desplazamiento. Usa un VFO sin desplazamiento o una memoria FM simplex.',
+      );
+    }
+    final actual = await link.setVfo(source.vfo, hz, mode: 0);
+    if (!actual.isVfo ||
+        actual.vfo != source.vfo ||
+        actual.rx != hz ||
+        !photoReady) {
+      throw const LinkError(
+        'La radio no confirmó FM simplex a esa frecuencia.',
+      );
+    }
+  });
+
+  Future<void> restoreTuning() => _report(
+    () => _use((link) async {
+      final previous = _beforePhoto;
+      if (previous == null) return;
+      final dial = previous.dial, source = previous.source;
+      if (status!.vfo != dial.vfo || !status!.isVfo) {
+        throw const LinkError(
+          'Cambió la sintonía. Selecciona el canal en Radio.',
+        );
+      }
+      if (status!.rx != dial.rx || status!.mode != dial.mode) {
+        final actual = await link.setVfo(dial.vfo, dial.rx, mode: dial.mode);
+        if (!actual.isVfo ||
+            actual.vfo != dial.vfo ||
+            actual.rx != dial.rx ||
+            actual.mode != dial.mode) {
+          throw const LinkError('Comprueba la sintonía del VFO en Radio.');
+        }
+      }
+      if (!source.isVfo &&
+          (await link.select(source.memory)).memory != source.memory) {
+        throw const LinkError('La radio no confirmó la memoria anterior.');
+      }
+      if (link == _link) _beforePhoto = null;
+    }),
+  );
+
   Future<void> select(int i) => _report(
     () => _use((link) async {
       await link.select(i);
+      if (link == _link) _beforePhoto = null;
     }),
   );
   Future<void> tune(int vfo, int hz, {int? mode}) => _use((link) async {
     final tuned = await link.setVfo(vfo, hz, mode: mode);
+    if (link == _link) _beforePhoto = null;
     if (tuned.vfo != vfo ||
         !tuned.isVfo ||
         (hz != 0 && tuned.rx != hz) ||
@@ -301,20 +375,32 @@ class RadioController extends ChangeNotifier {
   void cancelEdit() => _link?.cancelEdit();
   Future<void> upload(AirPicture photo) => _report(
     () => _use((link) async {
-      final s = status!;
-      if (s.mode != 0 ||
-          s.rx != s.tx ||
-          s.rx < 144000000 ||
-          s.rx >= 148000000) {
-        throw LinkError.code(9);
+      final selected = status!;
+      final actual = await link.refresh();
+      if (!photoReady ||
+          selected.vfo != actual.vfo ||
+          selected.memory != actual.memory ||
+          selected.rx != actual.rx) {
+        throw const LinkError(
+          'Verifica la sintonía FM simplex antes de cargar la foto.',
+        );
       }
       progress = 0;
-      await link.upload(photo.mode.index, photo.payload, (n) {
-        if (link == _link) {
-          progress = n;
-          _notify();
-        }
-      });
+      try {
+        await link.upload(photo.mode.index, photo.payload, (n) {
+          if (link == _link) {
+            progress = n;
+            _notify();
+          }
+        });
+      } on LinkError catch (e) {
+        if (e.statusCode != 9) rethrow;
+        final seconds = photo.mode.seconds + 2;
+        throw LinkError(
+          'La Radtel rechazó ${photo.mode.title}. Revisa batería, TX habilitada, '
+          'FM sin desplazamiento ni scrambler y un límite de TX de al menos $seconds s. Cierra el CPS.',
+        );
+      }
     }),
   );
   Future<void> cancelImage() => _report(() async {
@@ -483,6 +569,7 @@ class RadioController extends ChangeNotifier {
     final link = _link;
     _link = null;
     status = null;
+    _beforePhoto = null;
     state = RadioState.off;
     channels.clear();
     phase = NetPhase.offline;

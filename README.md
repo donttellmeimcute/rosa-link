@@ -42,7 +42,12 @@ Si el registro se detiene, comprueba el servidor y el sufijo. Elige un sufijo di
 
 Elige una foto y revisa el encuadre y la etiqueta antes de transferirla. Robot 36 usa **320 × 240** píxeles y PD120 **640 × 496**. El redimensionado y la compresión se hacen en el teléfono. La imagen preparada se transfiere a la RAM de la radio.
 
-Para usar SSTV con esta versión, selecciona FM simplex de 144 a 148 MHz con transmisión habilitada y tiempo máximo suficiente. Antes de emitir, comprueba la frecuencia, tu autorización y que el canal esté libre. Debes confirmar con **#** en la radio y mantener pulsado el PTT físico. Al soltarlo se detiene la emisión. La app no activa el PTT por Bluetooth.
+1. Desconecta la red DMR si está activa. En **SSTV**, si partes de un canal digital, revisa la frecuencia y pulsa **Preparar FM en VFO**. Elige una frecuencia autorizada desde 144 MHz hasta menos de 148 MHz. Se cambia el VFO sin editar canales. Robot 36 y PD120 requieren FM simplex.
+2. Pulsa **Pasar a la Radtel** y espera a que la radio confirme la foto. Comprueba que la transmisión esté habilitada, sin desplazamiento ni scrambler. Si hay un límite de transmisión, debe cubrir al menos 38 s para Robot 36 o 128 s para PD120.
+3. Solo con el canal libre y autorizado, suelta ambos PTT y pulsa **#** en la radio. Antes de que pasen 15 s, mantén pulsado el PTT principal hasta el 100 %. La radio usa potencia baja. Mantén la app en primer plano. Soltar el PTT detiene el envío.
+4. Pulsa **Terminar** o **Descartar en la radio**, según corresponda. En la misma sesión, usa **Volver** para recuperar el VFO y el canal anteriores antes de desconectarte. Si se interrumpe Bluetooth, comprueba la sintonía en la radio.
+
+Para volver a hablar por antena, pulsa **Radio → Desconectar para usar el PTT** y vuelve con **Back** en la Radtel con el PTT suelto. El control por Bluetooth bloquea el PTT de voz por antena. La aplicación no puede activar el transmisor a distancia.
 
 ## Desarrollo y verificación
 

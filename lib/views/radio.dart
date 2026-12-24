@@ -424,6 +424,24 @@ class _StationPageState extends State<StationPage> {
             icon: Icons.tune_rounded,
             loading: app.working,
           ),
+          if (!receiveOnly && s.mode < 13) ...[
+            const SizedBox(height: 16),
+            const Caption(
+              'El control Bluetooth bloquea el PTT de voz por antena. Para hablar, cierra el enlace y pulsa Back en la radio con el PTT suelto.',
+            ),
+            const SizedBox(height: 8),
+            ActionButton(
+              'Desconectar para usar el PTT',
+              locked
+                  ? null
+                  : () => app.disconnect(
+                      reason:
+                          'Con el PTT suelto, pulsa Back en la Radtel hasta volver a ${modeName(s.mode)}. Verifica la frecuencia antes de hablar.',
+                    ),
+              icon: Icons.bluetooth_disabled_rounded,
+              secondary: true,
+            ),
+          ],
         ],
       ],
     );

@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../controller.dart';
+import '../radio/memory.dart';
 import '../radio/protocol.dart';
+import 'radio.dart' show vfoNames;
 import '../sstv/picture.dart';
 import 'design.dart';
 
@@ -206,13 +208,7 @@ class _PicturePageState extends State<PicturePage> {
     final p = picture;
     final staged = s?.staged == true, sending = s?.sending == true;
     final transfer = app.uploading;
-    final ready =
-        s != null &&
-        s.mode == 0 &&
-        app.current?.tx != 0 &&
-        s.rx == s.tx &&
-        s.rx >= 144000000 &&
-        s.rx < 148000000;
+    final previous = app.photoSource;
     final online = app.online;
     final locked = busy || app.networkBusy;
     return PageBody(
@@ -341,7 +337,7 @@ class _PicturePageState extends State<PicturePage> {
           ],
           if (staged)
             Text(
-              'Comprueba ${formatMHz(s!.rx)} MHz en la radio. Solo con el canal libre y autorizado, pulsa # y luego mantén el PTT físico. Suéltalo para detener la emisión.',
+              'Comprueba ${formatMHz(s!.rx)} MHz. Solo con el canal libre y autorizado, suelta el PTT, pulsa # en la Radtel y en los siguientes 15 s mantén pulsado el PTT principal hasta el 100 %. Suéltalo para parar. Mantén la app abierta.',
             ),
           if (sending)
             const Text(
@@ -462,7 +458,7 @@ class _PicturePageState extends State<PicturePage> {
             ),
           ],
           const SizedBox(height: 18),
-          if (!online) ...[
+          if (!online || s == null) ...[
             const Caption(
               'La foto se prepara en el teléfono y no se sube a un servidor. Enlaza la radio para transferirla.',
             ),
@@ -479,18 +475,19 @@ class _PicturePageState extends State<PicturePage> {
               warning: false,
             ),
             ActionButton('Ir a DMR', () => widget.go(2), secondary: true),
-          ] else if (!ready) ...[
-            const Caption(
-              'Selecciona FM simplex entre 144 y 148 MHz con TX habilitada. La radio verifica el tiempo máximo de emisión antes de aceptar la imagen.',
-            ),
-            const SizedBox(height: 14),
-            ActionButton(
-              'Ir a sintonía',
-              () => widget.go(0),
-              secondary: true,
-              icon: Icons.tune_rounded,
+          ] else if (!app.photoReady) ...[
+            _PhotoTuning(
+              app,
+              s,
+              key: ValueKey((s.vfo, s.memory, s.rx, s.mode)),
+              onRadio: () => widget.go(0),
             ),
           ] else ...[
+            Caption(
+              'FM simplex  ·  ${formatMHz(s.rx)} MHz  ·  Potencia baja',
+              bold: true,
+            ),
+            const SizedBox(height: 10),
             ActionButton(
               'Pasar a la Radtel',
               p == null || busy || outOfDate || app.locked
@@ -500,10 +497,106 @@ class _PicturePageState extends State<PicturePage> {
             ),
             const SizedBox(height: 10),
             Caption(
-              'FM  ·  ${formatMHz(s.rx)} MHz. La transferencia solo carga la foto en memoria. El envío por antena requiere # y PTT en la radio.',
+              p == null
+                  ? 'Elige una foto para activar la transferencia.'
+                  : 'La foto se carga en la memoria temporal de la radio. Para emitir se necesitan # y el PTT físico.',
+            ),
+          ],
+          if (previous != null && !app.networkBusy) ...[
+            const SizedBox(height: 12),
+            ActionButton(
+              previous.isVfo
+                  ? 'Volver a ${modeName(previous.mode)} · ${formatMHz(previous.rx)} MHz'
+                  : 'Volver al canal ${memoryNo(previous.memory)} · ${modeName(previous.mode)}',
+              app.locked || busy ? null : app.restoreTuning,
+              icon: Icons.undo_rounded,
+              secondary: true,
             ),
           ],
         ],
+      ],
+    );
+  }
+}
+
+class _PhotoTuning extends StatefulWidget {
+  const _PhotoTuning(this.app, this.view, {super.key, required this.onRadio});
+  final RadioController app;
+  final Snapshot view;
+  final VoidCallback onRadio;
+
+  @override
+  State<_PhotoTuning> createState() => _PhotoTuningState();
+}
+
+class _PhotoTuningState extends State<_PhotoTuning> {
+  late final field = TextEditingController(
+    text:
+        RadioController.validPhotoHz(widget.view.rx) &&
+            widget.view.rx == widget.view.tx &&
+            widget.app.current?.tx != 0
+        ? formatMHz(widget.view.rx)
+        : '',
+  );
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  Future<void> prepare() async {
+    final app = widget.app;
+    if (app.locked) return;
+    FocusScope.of(context).unfocus();
+    try {
+      await app.prepareFm(parseMHz(field.text));
+    } catch (e) {
+      if (app.online) app.tell(readable(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.view, app = widget.app;
+    final name = s.isVfo
+        ? 'VFO ${vfoNames[s.vfo]}'
+        : 'Canal ${memoryNo(s.memory)}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Caption(
+          '$name  ·  ${modeName(s.mode)}  ·  ${formatMHz(s.rx)} MHz',
+          bold: true,
+        ),
+        const SizedBox(height: 8),
+        const Caption(
+          'Robot 36 y PD120 usan FM simplex. Elige una frecuencia autorizada de 144 a menos de 148 MHz. Tus canales se conservan.',
+        ),
+        const SizedBox(height: 16),
+        Entry(
+          'Frecuencia SSTV en MHz',
+          field,
+          decimal: true,
+          limit: 10,
+          enabled: !app.locked,
+          submit: prepare,
+        ),
+        const SizedBox(height: 12),
+        ActionButton(
+          'Preparar FM en VFO ${vfoNames[s.vfo]}',
+          app.locked ? null : prepare,
+          icon: Icons.tune_rounded,
+          loading: app.working,
+        ),
+        const SizedBox(height: 8),
+        const Caption(
+          'Solo cambia la sintonía. La radio no emite al preparar FM.',
+        ),
+        TextButton(
+          onPressed: app.locked ? null : widget.onRadio,
+          child: const Text('Elegir otro VFO o canal'),
+        ),
       ],
     );
   }

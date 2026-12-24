@@ -8,7 +8,8 @@ import 'memory.dart';
 import '../sstv/picture.dart' show PictureMode, maxPictureBytes;
 
 class LinkError implements Exception {
-  const LinkError(this.message);
+  const LinkError(this.message, {this.statusCode});
+  final int? statusCode;
   final String message;
   @override
   String toString() => message;
@@ -30,6 +31,7 @@ class LinkError implements Exception {
     code >= 0 && code < reasons.length
         ? reasons[code]
         : 'La radio rechazó la solicitud',
+    statusCode: code,
   );
 }
 
@@ -383,11 +385,12 @@ class RadioLink {
         progress(n / image.length);
       }
       if (_cancel) throw const LinkError('Transferencia cancelada');
-      _status(await _request(Op.prepare, le16(sum)));
+      final result = _status(await _request(Op.prepare, le16(sum)));
+      if (!result.staged) throw LinkError.code(7);
     } catch (_) {
       if (active) {
         try {
-          await _request(Op.cancel, [], attempts: 1);
+          _status(await _request(Op.cancel, [], attempts: 1));
         } catch (_) {}
       }
       rethrow;
