@@ -222,6 +222,9 @@ void main() {
           'test-only',
         );
         await until(() => app.live);
+        app.visibilityChanged(false);
+        await until(() => p.commands.contains(Op.status));
+        expect(app.live, isTrue);
         expect(p.flags, 1);
         expect(app.locked, isTrue);
         p.event(Op.mic, 0, Uint8List(28));
@@ -253,6 +256,8 @@ void main() {
         expect(p.audio.last.op, Op.finish);
         expect(p.audio[3].data, List.filled(27, 3));
         expect(app.losses, 0);
+        app.visibilityChanged(true);
+        expect(app.live, isTrue);
         p.lost.add(null);
         await until(() => !app.online);
         expect(app.phase, NetPhase.offline);

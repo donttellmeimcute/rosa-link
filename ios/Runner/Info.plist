@@ -75,8 +75,14 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Si eliges un servidor DMR de tu red local, Rosa Link envía y recibe voz digital con ese equipo.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+	</array>
+	<key>UniversalBleCentralStateRestoration</key>
+	<false/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Rosa Link usa Bluetooth para controlar tu RT-950 Pro, pasar imágenes SSTV y conectar el audio digital de la radio a internet.</string>
+	<string>Rosa Link usa Bluetooth para controlar la RT-950 Pro y mantener las imágenes SSTV y la voz digital al cambiar de app o bloquear el iPhone.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>Rosa Link se conecta a tu RT-950 Pro y transmite datos entre la radio y este iPhone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

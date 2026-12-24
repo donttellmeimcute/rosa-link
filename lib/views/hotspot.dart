@@ -465,7 +465,7 @@ class _HotspotPageState extends State<HotspotPage> {
             ),
             const SizedBox(height: 14),
             const Caption(
-              'El servidor recibe tu ID y la voz que envías. Las llamadas privadas tampoco cifran el audio. Mantén Rosa Link en primer plano.',
+              'El servidor recibe tu ID y la voz que envías. Las llamadas privadas tampoco cifran el audio. La sesión sigue activa al cambiar de app hasta que desconectes o se pierda el enlace.',
             ),
           ],
         ],

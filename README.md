@@ -7,7 +7,7 @@ Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app u
 1. Enciende la radio y pulsa **\* → 0**. Espera a que aparezca «Buscando».
 2. Concede acceso a Bluetooth en el teléfono, busca la radio en la app y selecciona el dispositivo cercano. Puede anunciarse como **walkie-talkie**.
 3. Compara los seis dígitos en ambas pantallas. Pulsa **OK en la radio** solo si coinciden. El código sirve para esta sesión. No lo confundas con un PIN permanente.
-4. Mantén la app abierta y la radio cerca. Al terminar, desconecta la app, suelta el PTT y pulsa **Back** en la radio antes de volver a operar por antena.
+4. Mantén la radio cerca y completa el enlace con la app visible. Al terminar, desconecta la app, suelta el PTT y pulsa **Back** en la radio antes de volver a operar por antena.
 
 La app permite ver el estado de la radio, seleccionar una memoria y sintonizar los VFO A y B. Los límites de recepción y transmisión dependen del equipo, de la banda y del modo. Algunas frecuencias del VFO solo admiten recepción.
 
@@ -30,7 +30,7 @@ Enlaza la Radtel con **\* → 0** y confirma en la radio el código que muestra 
 
 Introduce la clave de hotspot en el teléfono. Si eliges guardarla, la app usa el almacén seguro del sistema después de confirmar la sesión con la red y la radio. Para recuperar o borrar una clave anterior, primero elige el mismo protocolo, servidor, puerto e ID de conexión. Una clave guardada para Homebrew no se transfiere automáticamente a ODTP.
 
-Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz DMR por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. El cambio de aplicación o la pérdida de enlace pueden interrumpir la sesión.
+Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz DMR por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. Una pérdida de enlace interrumpe la sesión.
 
 ### Si el servidor rechaza el registro
 
@@ -38,13 +38,22 @@ La compilación 4 anuncia un terminal simplex DMO. El registro Homebrew usa 438.
 
 Si el registro se detiene, comprueba el servidor y el sufijo. Elige un sufijo distinto del de cualquier otro hotspot conectado a la misma red con tu ID. La respuesta `MSTNAK` tras `RPTC` indica un rechazo al registrar el terminal una vez aceptada la autenticación. `MSTCL` indica que el servidor cerró la sesión. En ambos casos se puede reintentar sin volver a enlazar por Bluetooth. Si necesitas ayuda, incluye la versión, la red, la ranura y el código que ves. Conserva la clave en el teléfono.
 
+## Segundo plano
+
+Después de confirmar la conexión, puedes cambiar de app o bloquear la pantalla. El enlace Bluetooth, la transferencia SSTV y la sesión DMR continúan mientras el sistema lo permita. Al volver se consulta el estado de la radio. La búsqueda y el emparejamiento necesitan la app visible.
+
+- **Android** mantiene un servicio de dispositivo conectado solo durante el enlace. Si permites notificaciones, puedes volver desde el aviso de Rosa Link. El servicio mantiene disponible el procesador con la pantalla apagada y puede aumentar el consumo. Para detenerlo pulsa **Ajustes → Desconectar radio**.
+- **iPhone** puede recibir eventos Bluetooth en segundo plano. iOS puede suspender los temporizadores y el tráfico de internet durante la inactividad. Si la Radtel indica **Sin enlace**, suelta el PTT y vuelve a emparejar desde **Back → * → 0**.
+
+Cerrar la app por la fuerza o perder el enlace termina la sesión. No hay reconexión ni transmisión automática.
+
 ## Fotos SSTV
 
 Elige una foto y revisa el encuadre y la etiqueta antes de transferirla. Robot 36 usa **320 × 240** píxeles y PD120 **640 × 496**. El redimensionado y la compresión se hacen en el teléfono. La imagen preparada se transfiere a la RAM de la radio.
 
 1. Desconecta la red DMR si está activa. En **SSTV**, si partes de un canal digital, revisa la frecuencia y pulsa **Preparar FM en VFO**. Elige una frecuencia autorizada desde 144 MHz hasta menos de 148 MHz. Se cambia el VFO sin editar canales. Robot 36 y PD120 requieren FM simplex.
 2. Pulsa **Pasar a la Radtel** y espera a que la radio confirme la foto. Comprueba que la transmisión esté habilitada, sin desplazamiento ni scrambler. Si hay un límite de transmisión, debe cubrir al menos 38 s para Robot 36 o 128 s para PD120.
-3. Solo con el canal libre y autorizado, suelta ambos PTT y pulsa **#** en la radio. Antes de que pasen 15 s, mantén pulsado el PTT principal hasta el 100 %. La radio usa potencia baja. Mantén la app en primer plano. Soltar el PTT detiene el envío.
+3. Solo con el canal libre y autorizado, suelta ambos PTT y pulsa **#** en la radio. Antes de que pasen 15 s, mantén pulsado el PTT principal hasta el 100 %. La radio usa potencia baja. Mantén el teléfono cerca de la radio. Soltar el PTT detiene el envío.
 4. Pulsa **Terminar** o **Descartar en la radio**, según corresponda. En la misma sesión, usa **Volver** para recuperar el VFO y el canal anteriores antes de desconectarte. Si se interrumpe Bluetooth, comprueba la sintonía en la radio.
 
 Para volver a hablar por antena, pulsa **Radio → Desconectar para usar el PTT** y vuelve con **Back** en la Radtel con el PTT suelto. El control por Bluetooth bloquea el PTT de voz por antena. La aplicación no puede activar el transmisor a distancia.

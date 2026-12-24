@@ -160,7 +160,7 @@ class RadioLink {
         _linked = view.linked;
         _ping = Timer.periodic(
           const Duration(milliseconds: 1800),
-          (_) => _keepAlive(),
+          (_) => checkSession(),
         );
         onStatus?.call(view);
         return view;
@@ -176,7 +176,7 @@ class RadioLink {
     );
   }
 
-  Future<void> _keepAlive() async {
+  Future<void> checkSession() async {
     if (!active || busy || _uploading) return;
     try {
       if (_linked) {

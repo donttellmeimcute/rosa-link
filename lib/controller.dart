@@ -586,14 +586,13 @@ class RadioController extends ChangeNotifier {
     await link?.close();
   }
 
-  void background() {
-    if (state != RadioState.off) {
-      unawaited(
-        disconnect(
-          reason:
-              'Sesión cerrada al salir. Vuelve a enlazar con el PTT suelto.',
-        ),
-      );
+  void visibilityChanged(bool visible) {
+    if (online) {
+      // Give the radio a fresh status request at each transition. A transfer
+      // or command already in flight has its own acknowledgements.
+      unawaited(_link!.checkSession());
+    } else if (!visible && state != RadioState.off) {
+      unawaited(disconnect(reason: 'Vuelve a enlazar con la app visible.'));
     }
   }
 

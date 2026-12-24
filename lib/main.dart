@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'controller.dart';
+import 'device/background.dart';
 import 'views/design.dart';
 import 'views/mark.dart';
 import 'views/memories.dart';
@@ -33,25 +34,41 @@ class RosaLink extends StatefulWidget {
 class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
   late final app = widget.station ?? RadioController();
   late ThemeMode mode = widget.themeMode;
-  bool picking = false;
+  late final background = RadioBackground(() {
+    if (mounted && app.online) {
+      app.tell(
+        'El sistema no pudo mantener el servicio Bluetooth. Deja la app visible.',
+      );
+    }
+  });
+  bool visible = true;
+  void syncSession() =>
+      background.sync(online: app.online, foreground: visible);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    app.addListener(syncSession);
+    syncSession();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached ||
-        (state == AppLifecycleState.paused &&
-            (!picking || app.networkBusy || app.imageBusy))) {
-      app.background();
+    visible = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.detached) {
+      app.disconnect();
+    } else if (state == AppLifecycleState.paused || visible) {
+      app.visibilityChanged(visible);
+      syncSession();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    app.removeListener(syncSession);
+    background.stop();
     if (widget.station == null) app.dispose();
     super.dispose();
   }
@@ -69,7 +86,6 @@ class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
     home: _Home(
       app: app,
       choose: widget.choose,
-      picking: (v) => picking = v,
       mode: mode,
       change: (v) => setState(() => mode = v),
     ),
@@ -79,13 +95,11 @@ class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
 class _Home extends StatefulWidget {
   const _Home({
     required this.app,
-    required this.picking,
     required this.mode,
     required this.change,
     this.choose,
   });
   final RadioController app;
-  final ValueChanged<bool> picking;
   final Future<XFile?> Function()? choose;
   final ValueChanged<ThemeMode> change;
   final ThemeMode mode;
@@ -165,6 +179,10 @@ class _HomeState extends State<_Home> {
                     Navigator.pop(ctx);
                   },
                 ),
+                const Section('Segundo plano'),
+                const Caption(
+                  'El enlace sigue activo al cambiar de app o bloquear la pantalla. Para cerrarlo, pulsa Desconectar radio. Si el sistema suspende la conexión, vuelve a enlazar con el PTT suelto.',
+                ),
                 const Section('Privacidad'),
                 const Text(
                   'El teléfono no usa su micrófono. La voz sale del PTT de la radio. Las fotos se procesan en este dispositivo.',
@@ -177,7 +195,7 @@ class _HomeState extends State<_Home> {
                 Group(
                   children: [
                     ListTile(
-                      title: const Text('Rosa Link 0.1.0 (8)'),
+                      title: const Text('Rosa Link 0.1.0 (9)'),
                       subtitle: const Caption(
                         'GPLv3 · DMR basado en Rosa y Hertzz58',
                       ),
@@ -185,7 +203,7 @@ class _HomeState extends State<_Home> {
                       onTap: () => showLicensePage(
                         context: ctx,
                         applicationName: 'Rosa Link',
-                        applicationVersion: '0.1.0 (8)',
+                        applicationVersion: '0.1.0 (9)',
                         applicationIcon: const RoseMark(size: 70),
                       ),
                     ),
@@ -294,12 +312,7 @@ class _HomeState extends State<_Home> {
                     app.online ? StationPage(app, go: go) : PairPage(app),
                     MemoriesPage(app, go: go),
                     HotspotPage(app, key: ValueKey(app.online), go: go),
-                    PicturePage(
-                      app,
-                      go: go,
-                      picking: widget.picking,
-                      choose: widget.choose,
-                    ),
+                    PicturePage(app, go: go, choose: widget.choose),
                   ],
                 ),
               ),

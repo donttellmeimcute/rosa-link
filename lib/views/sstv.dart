@@ -61,16 +61,9 @@ Future<(Uint8List, int, int)> loadPicture(XFile file) async {
 }
 
 class PicturePage extends StatefulWidget {
-  const PicturePage(
-    this.app, {
-    super.key,
-    required this.go,
-    required this.picking,
-    this.choose,
-  });
+  const PicturePage(this.app, {super.key, required this.go, this.choose});
   final RadioController app;
   final ValueChanged<int> go;
-  final ValueChanged<bool> picking;
   final Future<XFile?> Function()? choose;
   @override
   State<PicturePage> createState() => _PicturePageState();
@@ -119,7 +112,6 @@ class _PicturePageState extends State<PicturePage> {
       error = null;
       choosing = true;
     });
-    widget.picking(true);
     try {
       final file =
           await (widget.choose?.call() ??
@@ -140,7 +132,6 @@ class _PicturePageState extends State<PicturePage> {
         );
       }
     } finally {
-      widget.picking(false);
       if (mounted) setState(() => choosing = false);
     }
   }
@@ -337,11 +328,11 @@ class _PicturePageState extends State<PicturePage> {
           ],
           if (staged)
             Text(
-              'Comprueba ${formatMHz(s!.rx)} MHz. Solo con el canal libre y autorizado, suelta el PTT, pulsa # en la Radtel y en los siguientes 15 s mantén pulsado el PTT principal hasta el 100 %. Suéltalo para parar. Mantén la app abierta.',
+              'Comprueba ${formatMHz(s!.rx)} MHz. Solo con el canal libre y autorizado, suelta el PTT, pulsa # en la Radtel y en los siguientes 15 s mantén pulsado el PTT principal hasta el 100 %. Suéltalo para parar. Mantén el teléfono cerca de la radio.',
             ),
           if (sending)
             const Text(
-              'Suelta el PTT de la Radtel para parar. Mantén la app abierta.',
+              'Suelta el PTT de la Radtel para parar. Mantén el teléfono cerca de la radio.',
             ),
           if (!sending) ...[
             const SizedBox(height: 16),
