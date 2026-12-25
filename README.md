@@ -11,6 +11,12 @@ Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app u
 
 La app permite ver el estado de la radio, seleccionar una memoria y sintonizar los VFO A y B. Los límites de recepción y transmisión dependen del equipo, de la banda y del modo. Algunas frecuencias del VFO solo admiten recepción.
 
+## Cascada RF y TETRA
+
+A partir de Rosa 1.50d y Rosa Link 0.1.0 (10), elige **VFO A** o **VFO B** y abre **Frecuencia y modo**. TETRA TMO recibe en red y TETRA DMO en modo directo. Ambos son solo de recepción. El audio compatible en claro se reproduce en el altavoz del Radtel y requiere tablas de voz instaladas localmente. Una señal intensa por sí sola no confirma sincronía ni voz.
+
+Pulsa **Cascada RF** para barrer 35 frecuencias con paso de 12,5 o 25 kHz. El nivel de señal en dBm es aproximado. Las filas completas aparecen arriba y se desplazan hacia abajo. El barrido ocupa el receptor e interrumpe la escucha. Usa **Pausar y escuchar** o cierra la cascada para volver al centro. Si se pierde la conexión, la radio abandona el barrido tras dos segundos sin peticiones.
+
 ## Programar memorias
 
 En **Canales** elige una memoria para editarla o una posición libre. El formulario se adapta al modo, incluido YOURCALL de ocho posiciones en D‑STAR. Comprueba los cambios y envíalos. La radio exige una pulsación física de **#** para guardar. **Back** cancela. Tras la confirmación, Rosa Link relee el registro de 128 bytes. Si se pierde la conexión durante el guardado, vuelve a leer la memoria antes de repetirlo. Conserva una copia de seguridad del perfil.

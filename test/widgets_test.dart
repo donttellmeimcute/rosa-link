@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'dart:ui' as ui;
 import 'package:rosa_link/main.dart';
 import 'package:rosa_link/radio/memory.dart';
+import 'package:rosa_link/radio/protocol.dart' show Op;
 import 'package:rosa_link/views/editor.dart';
 import 'package:rosa_link/views/pair.dart';
 import 'bench.dart';
@@ -88,6 +89,56 @@ void main() {
         await loader.load();
       }
     }
+  });
+  testWidgets('Waterfall modal and pause', (t) async {
+    await screen(t, const Size(393, 852), 1);
+    final p = BenchPipe()..firmware = '1.50d';
+    final app = demo(p);
+    addTearDown(app.dispose);
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: const Key('capture'),
+        child: RosaLink(station: app),
+      ),
+    );
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(find.byType(PairPage), findsOneWidget);
+    await tap(t, 'Buscar por Bluetooth');
+    await tap(t, 'RT-950 Pro');
+    await t.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 6),
+    );
+    expect(app.online, isTrue);
+    expect(app.channels.length, 7);
+    await tap(t, 'VFO A');
+    await tap(t, 'Frecuencia y modo');
+    await t.enterText(find.byType(TextField).last, '392,400');
+    await tap(t, 'Aplicar en VFO A');
+    expect(app.status!.rx, 392400000);
+
+    await tap(t, 'Cascada RF');
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('−125'), findsOneWidget);
+    expect(find.textContaining('Pico'), findsOneWidget);
+    await tap(t, '25 kHz');
+    await t.pump(const Duration(milliseconds: 400));
+    await tap(t, 'Pausar y escuchar');
+    expect(find.text('Reanudar barrido'), findsOneWidget);
+    final requests = p.commands.where((op) => op == Op.waterfall).length;
+    await t.pump(const Duration(milliseconds: 750));
+    expect(p.commands.where((op) => op == Op.waterfall).length, requests);
+    await t.tap(find.byTooltip('Cerrar cascada'));
+    await t.pumpAndSettle();
+    expect(find.text('Cascada RF'), findsOneWidget);
+    app.disconnect();
+    await t.pump();
+    await t.pumpAndSettle();
   });
   testWidgets('search, link, tune an exact VFO, memories and screens', (
     t,
