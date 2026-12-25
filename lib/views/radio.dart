@@ -6,6 +6,7 @@ import '../controller.dart';
 import '../radio/memory.dart';
 import '../radio/protocol.dart';
 import 'design.dart';
+import 'waterfall.dart';
 
 const vfoNames = ['A', 'B', 'C'];
 const steps = <int, String>{
@@ -151,6 +152,7 @@ class _StationPageState extends State<StationPage> {
     final receiveOnly =
         app.current?.tx == 0 ||
         s.tx == 0 ||
+        isTetra(s.mode) ||
         (s.mode >= 1 && s.mode <= 3) ||
         (!portableBand(s.tx) &&
             !(s.mode == 0 && s.tx >= 26965000 && s.tx <= 27405000));
@@ -424,6 +426,18 @@ class _StationPageState extends State<StationPage> {
             icon: Icons.tune_rounded,
             loading: app.working,
           ),
+          const SizedBox(height: 10),
+          if (hasSpectrum(s.version))
+            ActionButton(
+              'Cascada RF',
+              locked ? null : () => sheet<void>(context, Waterfall(app, s)),
+              icon: Icons.graphic_eq_rounded,
+              secondary: true,
+            )
+          else
+            const Caption(
+              'Para ver la cascada y recibir TETRA en el VFO instala Rosa 1.50d o posterior.',
+            ),
           if (!receiveOnly && s.mode < 13) ...[
             const SizedBox(height: 16),
             const Caption(
@@ -677,12 +691,21 @@ class _FrequencyState extends State<_Frequency> {
         SelectField(
           'Modo',
           m,
-          modeNames.asMap(),
+          (hasSpectrum(widget.view.version) || isTetra(m)
+                  ? vfoModes
+                  : modeNames)
+              .asMap(),
           (i) => setState(() => m = i),
           enabled: !saving,
         ),
       ),
       const SizedBox(height: 15),
+      if (isTetra(m))
+        Caption(
+          m == 15
+              ? 'Solo RX · TMO usa una red TETRA. El audio se reproduce en la radio si hay voz en claro compatible.'
+              : 'Solo RX · DMO recibe en modo directo entre radios.',
+        ),
       if (!widget.view.isVfo)
         const Caption(
           'Este ajuste cambia el VFO y conserva la memoria seleccionada.',

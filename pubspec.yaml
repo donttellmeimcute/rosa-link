@@ -1,7 +1,7 @@
 name: rosa_link
 description: "Rosa Link para RT-950 Pro"
 publish_to: 'none'
-version: 0.1.0+9
+version: 0.1.0+10
 
 environment:
   sdk: ^3.12.1

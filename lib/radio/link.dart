@@ -215,10 +215,24 @@ class RadioLink {
         index > 2 ||
         hz < 0 ||
         hz > 1300000000 ||
-        (mode != null && (mode < 0 || mode > 14))) {
+        (mode != null &&
+            (mode < 0 ||
+                mode >= vfoModes.length ||
+                (isTetra(mode) && !hasSpectrum(_firmware))))) {
       throw LinkError.code(3);
     }
     return _status(await _request(Op.vfo, [index, ...le32(hz), mode ?? 255]));
+  }
+
+  Future<Sweep?> sweep(int center, int step) async {
+    if (!hasSpectrum(_firmware)) throw LinkError.code(6);
+    if (step < 0 || step >= Sweep.spacing.length) throw LinkError.code(3);
+    if (!active || _linked || _uploading || editing) throw LinkError.code(4);
+    final data = await _request(Op.waterfall, [
+      step,
+      if (step != 0) ...le32(center),
+    ], attempts: 1);
+    return Sweep.decode(data, step);
   }
 
   Future<Channel?> readChannel(int from) async {

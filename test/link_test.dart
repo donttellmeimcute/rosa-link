@@ -21,6 +21,40 @@ class _TestVault extends Vault {
 }
 
 void main() {
+  test('TETRA VFO and 35-bin RSSI frame on a paired 1.50d', () async {
+    final p = BenchPipe()..firmware = '1.50d';
+    final link = RadioLink(p, session: 123);
+    addTearDown(link.close);
+    await link.handshake();
+    for (final m in [15, 16]) {
+      final s = await link.setVfo(0, 392725000, mode: m);
+      expect(modeName(s.mode), m == 15 ? 'TETRA TMO' : 'TETRA DMO');
+      final row = (await link.sweep(s.rx, 2))!;
+      expect(row.sequence, 0x1234);
+      expect(row.peak, 17);
+      expect(row.dbm[17], -90);
+      expect(row.dbm.first, -108);
+      expect(await link.sweep(s.rx, 0), isNull);
+    }
+    expect(() => Sweep.decode(Uint8List(37), 1), throwsFormatException);
+    expect(() => Sweep.decode(Uint8List(38), 2), throwsFormatException);
+    expect(Sweep.decode(Uint8List(0), 1), isNull);
+    expect(hasSpectrum('1.50c'), isFalse);
+    expect(hasSpectrum('1.51'), isTrue);
+    expect(hasSpectrum(null), isFalse);
+  });
+  test('legacy sessions never send unsupported requests', () async {
+    final p = BenchPipe()..firmware = '1.50c';
+    final link = RadioLink(p, session: 123);
+    addTearDown(link.close);
+    await link.handshake();
+    await expectLater(
+      link.setVfo(0, 392725000, mode: 15),
+      throwsA(isA<LinkError>()),
+    );
+    await expectLater(link.sweep(392725000, 1), throwsA(isA<LinkError>()));
+    expect(p.commands, isNot(contains(Op.waterfall)));
+  });
   test('BLE recognises both data services, no arbitrary advertisements', () {
     expect(RadioBle.recognized('', ['FFE0']), isTrue);
     expect(

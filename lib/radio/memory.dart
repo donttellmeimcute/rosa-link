@@ -20,8 +20,11 @@ const modeNames = [
   'DMR Tier III',
 ];
 const powerNames = ['Baja', 'Media', 'Alta'];
+// TETRA is a VFO receiver, not a writable voice channel type.
+const vfoModes = [...modeNames, 'TETRA TMO', 'TETRA DMO'];
+bool isTetra(int mode) => mode == 15 || mode == 16;
 String modeName(int n) =>
-    n >= 0 && n < modeNames.length ? modeNames[n] : 'Modo $n';
+    n >= 0 && n < vfoModes.length ? vfoModes[n] : 'Modo $n';
 String memoryNo(int n) => n.toString().padLeft(2, '0');
 const ctcss = [
   670,
@@ -187,7 +190,9 @@ bool portableBand(int hz) =>
 
 // The firmware version comes from the confirmed BLE session, never from
 // the app version. An unrecognised build keeps the original channel rules.
-bool hasExtendedSplits(String? firmware) {
+bool hasExtendedSplits(String? firmware) => _atLeast(firmware, 47, 't');
+bool hasSpectrum(String? firmware) => _atLeast(firmware, 50, 'd');
+bool _atLeast(String? firmware, int revision, String suffix) {
   final match = RegExp(
     r'^(\d+)\.(\d+)(?:([a-z])\d*)?$',
   ).firstMatch(firmware?.trim().toLowerCase() ?? '');
@@ -195,8 +200,8 @@ bool hasExtendedSplits(String? firmware) {
   final major = int.tryParse(match[1]!), minor = int.tryParse(match[2]!);
   if (major == null || minor == null) return false;
   if (major != 1) return major > 1;
-  if (minor != 47) return minor > 47;
-  return (match[3] ?? '').compareTo('t') >= 0;
+  if (minor != revision) return minor > revision;
+  return (match[3] ?? '').compareTo(suffix) >= 0;
 }
 
 bool supportsSplit(int mode, String? firmware) => switch (mode) {

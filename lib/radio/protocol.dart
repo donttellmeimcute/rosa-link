@@ -10,6 +10,7 @@ abstract final class Op {
       channel = 0x05;
   static const internet = 0x06, goodbye = 0x07;
   static const readRecord = 8, propose = 9, result = 10, discard = 11;
+  static const waterfall = 0x24;
   static const incoming = 0x12, play = 0x13, finish = 0x14;
   static const image = 0x20, pixels = 0x21, prepare = 0x22, cancel = 0x23;
   static const pressed = 0x92, mic = 0x93, released = 0x94, ended = 0x97;
@@ -144,6 +145,32 @@ class Channel {
       power: a[11],
       name: fixedText(a, 12, 16),
     );
+  }
+}
+
+class Sweep {
+  const Sweep(this.sequence, this.dbm);
+  final int sequence;
+  final List<int> dbm;
+  static const count = 35;
+  static const spacing = [0, 12500, 25000];
+  static Sweep? decode(Uint8List data, int step) {
+    if (data.isEmpty) return null; // First row is still being collected.
+    if (data.length != count + 3 || data[0] != step) {
+      throw const FormatException('Barrido incompleto o paso incorrecto');
+    }
+    return Sweep(
+      u16(data, 1),
+      List.unmodifiable(data.skip(3).map((v) => v - 160)),
+    );
+  }
+
+  int get peak {
+    var best = 0;
+    for (int i = 1; i < dbm.length; i++) {
+      if (dbm[i] > dbm[best]) best = i;
+    }
+    return best;
   }
 }
 

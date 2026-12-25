@@ -348,6 +348,19 @@ class RadioController extends ChangeNotifier {
       );
     }
   });
+  Future<Sweep?> sweep(Snapshot source, int step) async {
+    final link = _link;
+    if (link == null ||
+        !online ||
+        (step != 0 &&
+            (locked || source.rx != status?.rx || source.vfo != status?.vfo))) {
+      throw const LinkError('Cambió la sintonía o se cerró la sesión');
+    }
+    final result = await link.sweep(source.rx, step);
+    if (_link != link) throw const LinkError('Se cerró la sesión');
+    return result;
+  }
+
   Future<Memory> load(int n) => _use((link) => link.readMemory(n));
   Future<Memory> save(Memory original, Memory next) => _use((link) async {
     final checked = await link.commit(

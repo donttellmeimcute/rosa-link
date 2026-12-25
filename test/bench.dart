@@ -111,6 +111,21 @@ class BenchPipe implements RadioPipe {
         }
         index = u16(x, 0);
         reply(snapshot());
+      case Op.waterfall:
+        if (x.first == 0) {
+          reply();
+          return;
+        }
+        if (u32(x, 1) != frequency) {
+          reply([], 3);
+          return;
+        }
+        reply([
+          x.first,
+          0x34,
+          0x12,
+          ...List.generate(35, (i) => i == 17 ? 70 : 52),
+        ]);
       case Op.vfo:
         vfo = x.first;
         index = 0;
