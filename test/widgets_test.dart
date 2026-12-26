@@ -8,7 +8,10 @@ import 'dart:ui' as ui;
 import 'package:rosa_link/main.dart';
 import 'package:rosa_link/radio/memory.dart';
 import 'package:rosa_link/radio/protocol.dart' show Op;
+import 'package:rosa_link/views/appearance.dart';
+import 'package:rosa_link/views/design.dart';
 import 'package:rosa_link/views/editor.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rosa_link/views/pair.dart';
 import 'bench.dart';
 
@@ -90,6 +93,99 @@ void main() {
       }
     }
   });
+  test('settings and license page use the current release version', () {
+    final release = RegExp(
+      r'^version: (\S+)\+(\d+)$',
+      multiLine: true,
+    ).firstMatch(File('pubspec.yaml').readAsStringSync().replaceAll('\r', ''))!;
+    expect(releaseVersion, '${release[1]} (${release[2]})');
+  });
+
+  test('Genderfluid keeps five stripes and legible labels', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'rosa.appearance.v1': 'unknown',
+    });
+    expect(await RosaTheme.restore(), RosaTheme.light);
+    for (final choice in RosaTheme.values) {
+      expect(await choice.remember(), isTrue);
+      expect(await RosaTheme.restore(), choice);
+    }
+    expect(GenderfluidFlag.stripes.map((c) => c.toARGB32()), [
+      0xffff75a2,
+      0xffffffff,
+      0xffbe18d6,
+      0xff000000,
+      0xff333ebd,
+    ]);
+    final palette = makeTheme(
+      Brightness.dark,
+      genderfluid: true,
+    ).extension<InkSet>()!;
+    expect(palette.genderfluid, isTrue);
+    for (final (a, b) in [
+      for (final fg in [
+        palette.ink,
+        palette.soft,
+        palette.brand,
+        palette.ok,
+        palette.danger,
+      ])
+        for (final bg in [palette.surface, palette.paper, palette.tint])
+          (fg, bg),
+      (palette.brand, palette.onBrand),
+    ]) {
+      final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
+      expect(x > y ? x / y : y / x, greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  for (final size in [const Size(393, 852), const Size(320, 640)]) {
+    testWidgets('Genderfluid setting, radio and DMR at ${size.width}', (
+      t,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await screen(t, size, size.width < 360 ? 1.3 : 1);
+      final p = BenchPipe()..firmware = '1.50e';
+      final app = demo(p);
+      addTearDown(app.dispose);
+      await t.pumpWidget(
+        RepaintBoundary(
+          key: const Key('capture'),
+          child: RosaLink(station: app),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(GenderfluidFlag), findsNothing);
+      await t.tap(find.byTooltip('Ajustes'));
+      await t.pumpAndSettle();
+      await tap(t, 'Rosa claro');
+      await tap(t, 'Genderfluid');
+      expect(find.byType(GenderfluidFlag), findsOneWidget);
+      expect(await RosaTheme.restore(), RosaTheme.genderfluid);
+      final selected = t.element(find.byType(GenderfluidFlag)).colors;
+      expect(selected.genderfluid, isTrue);
+      expect(selected.paper, Colors.black);
+      await frame(t, '11-Genderfluid-pair-${size.width.toInt()}');
+      await tap(t, 'Buscar por Bluetooth');
+      await tap(t, 'RT-950 Pro');
+      expect(app.online, isTrue);
+      await frame(t, '11-Genderfluid-radio-${size.width.toInt()}');
+      await tap(t, 'DMR');
+      await frame(t, '11-Genderfluid-DMR-${size.width.toInt()}');
+      await t.tap(find.byTooltip('Ajustes'));
+      await t.pumpAndSettle();
+      await tap(t, 'Genderfluid');
+      await tap(t, 'Oscuro');
+      expect(find.byType(GenderfluidFlag), findsNothing);
+      expect(await RosaTheme.restore(), RosaTheme.dark);
+      expect(app.online, isTrue);
+      expect(p.audio, isEmpty);
+      app.disconnect();
+      await t.pump();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    });
+  }
   testWidgets('Waterfall modal and pause', (t) async {
     await screen(t, const Size(393, 852), 1);
     final p = BenchPipe()..firmware = '1.50d';
@@ -341,7 +437,7 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: const Key('capture'),
-          child: RosaLink(station: app, themeMode: ThemeMode.dark),
+          child: RosaLink(station: app, initialTheme: RosaTheme.dark),
         ),
       );
       await t.pumpAndSettle(

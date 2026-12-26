@@ -517,6 +517,7 @@ class RadioController extends ChangeNotifier {
         a,
         toRadio: link.listenAudio,
         toNetwork: net.send,
+        radioRecoversLoss: hasDmrRecovery(s.version),
         changed: _notify,
         failure: fail,
       );

@@ -11,6 +11,10 @@ Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app u
 
 La app permite ver el estado de la radio, seleccionar una memoria y sintonizar los VFO A y B. Los límites de recepción y transmisión dependen del equipo, de la banda y del modo. Algunas frecuencias del VFO solo admiten recepción.
 
+## Tema de la aplicación
+
+En **Ajustes (···) → Apariencia → Tema** puedes elegir **Genderfluid**, **Rosa claro**, **Oscuro** o **Del sistema**. Desde Rosa Link 0.1.0 (11) la aplicación recuerda la elección en el teléfono. El tema de la radio se elige por separado.
+
 ## Cascada RF y TETRA
 
 A partir de Rosa 1.50d y Rosa Link 0.1.0 (10), elige **VFO A** o **VFO B** y abre **Frecuencia y modo**. TETRA TMO recibe en red y TETRA DMO en modo directo. Ambos son solo de recepción. El audio compatible en claro se reproduce en el altavoz del Radtel y requiere tablas de voz instaladas localmente. Una señal intensa por sí sola no confirma sincronía ni voz.
@@ -37,6 +41,12 @@ Enlaza la Radtel con **\* → 0** y confirma en la radio el código que muestra 
 Introduce la clave de hotspot en el teléfono. Si eliges guardarla, la app usa el almacén seguro del sistema después de confirmar la sesión con la red y la radio. Para recuperar o borrar una clave anterior, primero elige el mismo protocolo, servidor, puerto e ID de conexión. Una clave guardada para Homebrew no se transfiere automáticamente a ODTP.
 
 Espera a que la radio indique **Internet · Sin RF**. El PTT y el micrófono internos envían voz DMR por Bluetooth y el teléfono la dirige al servidor. El audio de vuelta se reproduce en la radio. Este modo mantiene apagada la transmisión por antena y no requiere el micrófono del teléfono. El tráfico de voz DMR por UDP carece de cifrado extremo a extremo. El servidor recibe el identificador, los datos de conexión y la voz que envíes. Usa servidores de confianza. Una pérdida de enlace interrumpe la sesión.
+
+### Continuidad del audio recibido
+
+Rosa Link 0.1.0 (11) da margen al último paquete de voz si el aviso de fin llega primero. En ODTP espera hasta 60 ms cuando hay huecos al final. En Homebrew acepta los paquetes de esa llamada que aún caben en la cola de reproducción.
+
+Con Rosa 1.50e, si se pierde un paquete de 60 ms entre bloques de voz, la aplicación adelanta el siguiente y conserva su número de secuencia. Así la radio puede suavizar el hueco sin acortar la frase. El indicador de pérdidas sigue contabilizando el paquete ausente. No se pueden reconstruir las palabras perdidas. Los equipos con firmware anterior o desconocido conservan el relleno con silencio. El envío de voz sigue requiriendo el PTT físico.
 
 ### Si el servidor rechaza el registro
 

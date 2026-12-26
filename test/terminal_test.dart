@@ -139,6 +139,120 @@ class _Server {
 
 void main() {
   test(
+    'ODTP accepts only missing pre-end voice across the 32-bit wrap',
+    () async {
+      final m = await _Server.start();
+      final frames = <DmrFrame>[];
+      final c = OpenTerminal(
+        _account(m.port),
+        onFrame: frames.add,
+        onState: (_, _) {},
+      );
+      addTearDown(c.close);
+      await c.connect('test-only');
+      await m.subscribe();
+      await until(() => c.connected);
+      final lc = _hex('03000012d6870027061a8a0d');
+      m.reply(0x911, 0xfffffffb, lc);
+      m.reply(0x920, 0xfffffffc, List.filled(27, 1));
+      m.reply(0x927, 0xfffffffd, lc.take(9).toList());
+      m.reply(0x920, 0xffffffff, List.filled(27, 3));
+      m.reply(0x912, 1);
+      m.reply(0x912, 2);
+      m.reply(0x920, 1, List.filled(27, 7));
+      m.reply(0x921, 2, List.filled(27, 8));
+      m.reply(0x920, 0, List.filled(27, 4));
+      m.reply(0x920, 0xffffffff, List.filled(27, 9));
+      m.reply(0x920, 0xfffffffe, List.filled(27, 2));
+      m.reply(0x920, 0xfffffffe, List.filled(27, 6));
+      await until(() => frames.isNotEmpty && frames.last.end);
+      expect(frames.map((p) => p.seq), [0, 2, 3, 1, 4]);
+      expect(frames.where((p) => p.voice).map((p) => p.audio.first), [
+        1,
+        3,
+        4,
+        2,
+      ]);
+      expect(frames.map((p) => p.stream).toSet(), hasLength(1));
+    },
+  );
+
+  test(
+    'ODTP tail expires, ignores stale datagrams and cannot extend another call',
+    () async {
+      final m = await _Server.start();
+      final frames = <DmrFrame>[];
+      final c = OpenTerminal(
+        _account(m.port),
+        onFrame: frames.add,
+        onState: (_, _) {},
+      );
+      addTearDown(c.close);
+      await c.connect('test-only');
+      await m.subscribe();
+      await until(() => c.connected);
+      final lc = _hex('03000012d6870027061a8a0d');
+      m.reply(0x911, 50, lc);
+      m.reply(0x920, 51, List.filled(27, 1));
+      m.reply(0x912, 53);
+      m.reply(0x911, 50, lc);
+      m.reply(0x912, 54);
+      await until(() => frames.isNotEmpty && frames.last.end);
+      m.reply(0x920, 52, List.filled(27, 2));
+      m.reply(0x911, 80, lc);
+      m.reply(0x920, 81, List.filled(27, 3));
+      m.reply(0x912, 83);
+      m.reply(0x911, 90, lc);
+      m.reply(0x920, 91, List.filled(27, 4));
+      m.reply(0x912, 92);
+      await until(() => frames.length >= 6);
+      await Future<void>.delayed(const Duration(milliseconds: 85));
+      expect(frames.map((p) => p.seq), [0, 1, 0, 1, 0, 1]);
+      expect(frames.where((p) => p.voice).map((p) => p.audio.first), [1, 3, 4]);
+      expect(frames.map((p) => p.stream).toSet(), hasLength(3));
+    },
+  );
+
+  for (final firmware in ['1.50d', '1.50e']) {
+    test(
+      'ODTP $firmware respects the linked receiver version and preserves a late tail',
+      () async {
+        final m = await _Server.start();
+        final p = BenchPipe()..firmware = firmware;
+        final app = RadioController(
+          vault: _MemoryVault(),
+          open: (_) async => p,
+          discover: (found, {cancel}) async => found(samplePeer),
+        );
+        addTearDown(app.dispose);
+        await app.scan();
+        await app.connect(app.peers.values.single);
+        await until(() => !app.readingList);
+        await app.startNetwork(_account(m.port), 'test-only');
+        await m.subscribe();
+        await until(() => app.live);
+        m.reply(0x911, 9, _hex('03000012d6870027061a8a0d'));
+        m.reply(0x920, 10, List.filled(27, 1));
+        m.reply(0x922, 12, List.filled(27, 3));
+        m.reply(0x912, 14);
+        m.reply(0x923, 13, List.filled(27, 4));
+        m.reply(0x920, 15, List.filled(27, 5));
+        await until(() => p.audio.isNotEmpty && p.audio.last.op == Op.finish);
+        final played = p.audio.where((q) => q.op == Op.play).toList();
+        expect(
+          played.map((q) => q.seq),
+          firmware == '1.50e' ? [0, 2, 3] : [0, 1, 2, 3],
+        );
+        expect(played.last.data, List.filled(27, 4));
+        expect(p.audio.last.seq, 4);
+        expect(app.losses, 1);
+        expect(m.types, [0, 3, 0x901]);
+        await app.stopNetwork();
+      },
+    );
+  }
+
+  test(
     'ODTP uses the radio ID, isolates stored credentials and guards against mixing ports',
     () {
       final a = _account(54006);

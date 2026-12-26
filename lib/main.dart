@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'controller.dart';
 import 'device/background.dart';
+import 'views/appearance.dart';
 import 'views/design.dart';
 import 'views/mark.dart';
 import 'views/memories.dart';
@@ -12,9 +13,11 @@ import 'views/radio.dart';
 import 'views/hotspot.dart';
 import 'views/sstv.dart';
 
-void main() {
+const releaseVersion = '0.1.0 (11)';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const RosaLink());
+  runApp(RosaLink(initialTheme: await RosaTheme.restore()));
 }
 
 class RosaLink extends StatefulWidget {
@@ -22,18 +25,26 @@ class RosaLink extends StatefulWidget {
     super.key,
     this.station,
     this.choose,
-    this.themeMode = ThemeMode.light,
+    this.initialTheme = RosaTheme.light,
   });
   final RadioController? station;
   final Future<XFile?> Function()? choose;
-  final ThemeMode themeMode;
+  final RosaTheme initialTheme;
   @override
   State<RosaLink> createState() => _RosaLinkState();
 }
 
 class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
   late final app = widget.station ?? RadioController();
-  late ThemeMode mode = widget.themeMode;
+  late RosaTheme mode = widget.initialTheme;
+
+  Future<void> selectTheme(RosaTheme next) async {
+    setState(() => mode = next);
+    if (!await next.remember() && mounted && mode == next) {
+      app.tell('El tema se aplicó solo a esta sesión.');
+    }
+  }
+
   late final background = RadioBackground(() {
     if (mounted && app.online) {
       app.tell(
@@ -78,8 +89,11 @@ class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
     debugShowCheckedModeBanner: false,
     title: 'Rosa Link',
     theme: makeTheme(Brightness.light),
-    darkTheme: makeTheme(Brightness.dark),
-    themeMode: mode,
+    darkTheme: makeTheme(
+      Brightness.dark,
+      genderfluid: mode == RosaTheme.genderfluid,
+    ),
+    themeMode: mode.mode,
     locale: const Locale('es', 'MX'),
     supportedLocales: const [Locale('es', 'MX')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -87,7 +101,7 @@ class _RosaLinkState extends State<RosaLink> with WidgetsBindingObserver {
       app: app,
       choose: widget.choose,
       mode: mode,
-      change: (v) => setState(() => mode = v),
+      change: selectTheme,
     ),
   );
 }
@@ -101,8 +115,8 @@ class _Home extends StatefulWidget {
   });
   final RadioController app;
   final Future<XFile?> Function()? choose;
-  final ValueChanged<ThemeMode> change;
-  final ThemeMode mode;
+  final ValueChanged<RosaTheme> change;
+  final RosaTheme mode;
   @override
   State<_Home> createState() => _HomeState();
 }
@@ -169,11 +183,7 @@ class _HomeState extends State<_Home> {
                 SelectField(
                   'Tema',
                   widget.mode,
-                  const {
-                    ThemeMode.light: 'Rosa claro',
-                    ThemeMode.dark: 'Oscuro',
-                    ThemeMode.system: 'Del sistema',
-                  },
+                  {for (final theme in RosaTheme.values) theme: theme.label},
                   (v) {
                     widget.change(v);
                     Navigator.pop(ctx);
@@ -195,7 +205,7 @@ class _HomeState extends State<_Home> {
                 Group(
                   children: [
                     ListTile(
-                      title: const Text('Rosa Link 0.1.0 (9)'),
+                      title: const Text('Rosa Link $releaseVersion'),
                       subtitle: const Caption(
                         'GPLv3 · DMR basado en Rosa y Hertzz58',
                       ),
@@ -203,7 +213,7 @@ class _HomeState extends State<_Home> {
                       onTap: () => showLicensePage(
                         context: ctx,
                         applicationName: 'Rosa Link',
-                        applicationVersion: '0.1.0 (9)',
+                        applicationVersion: releaseVersion,
                         applicationIcon: const RoseMark(size: 70),
                       ),
                     ),
@@ -252,14 +262,23 @@ class _HomeState extends State<_Home> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Rosa Link',
-                          style: TextStyle(
-                            color: c.ink,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -.75,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Rosa Link',
+                              style: TextStyle(
+                                color: c.ink,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.75,
+                              ),
+                            ),
+                            if (c.genderfluid) ...[
+                              const SizedBox(width: 8),
+                              const GenderfluidFlag(),
+                            ],
+                          ],
                         ),
                       ),
                     ),

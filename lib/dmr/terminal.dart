@@ -77,6 +77,9 @@ class OpenTerminal extends DmrNetwork {
   int _controlSeq = 0, _voiceSeq = 0, _stream = 0, _uplink = 0;
   bool _authenticated = false;
   _Call? _incoming;
+  int? _endWire;
+  int _endDeadline = 0;
+  Timer? _tailTimer;
   int get _kind => account.private ? _privateVoice : _groupVoice;
   // A private echo is a call *to us*, from the selected parrot service.
   int get _target => account.private ? account.id : account.destination;
@@ -199,6 +202,7 @@ class OpenTerminal extends DmrNetwork {
   void _receiveVoice(_Rewind p) {
     final data = p.payload;
     final now = _clock.elapsedMilliseconds;
+    if (_endWire != null && now >= _endDeadline) _finishIncoming();
     if (_incoming != null && now - _incoming!.last > 600) _incoming = null;
     switch (p.type) {
       case _superHeader:
@@ -228,8 +232,11 @@ class OpenTerminal extends DmrNetwork {
       case >= _audio && < _embedded:
         final call = _incoming;
         if (call == null || data.length != 27) return;
+        final end = _endWire;
+        if (end != null && !call.inTail(p.seq, end)) return;
         final seq = call.audioSequence(p.seq, now);
         if (seq != null) _deliver(call, seq, data);
+        if (end != null && !call.missingBefore(end)) _finishIncoming();
       case _terminator:
         final call = _incoming;
         if (call == null || (data.isNotEmpty && data.length != 12)) return;
@@ -237,13 +244,36 @@ class OpenTerminal extends DmrNetwork {
             (read24(data, 6) != call.source || read24(data, 3) != _target)) {
           return;
         }
-        if (!call.newer(p.seq)) return;
-        _incoming = null;
-        if (call.playing) _deliver(call, call.next, null);
+        if (_endWire != null || !call.newer(p.seq)) return;
+        // The terminator can overtake a small number of datagrams. Keep
+        // only this call's missing positions open for one voice period.
+        if (call.playing && call.missingBefore(p.seq)) {
+          _endWire = p.seq;
+          _endDeadline = now + 60;
+          _tailTimer = Timer(const Duration(milliseconds: 60), _finishIncoming);
+        } else {
+          _finishIncoming();
+        }
     }
   }
 
+  void _finishIncoming({bool notify = true}) {
+    final call = _incoming;
+    _tailTimer?.cancel();
+    _tailTimer = null;
+    _endWire = null;
+    _incoming = null;
+    if (notify && call != null && call.playing) _deliver(call, call.next, null);
+  }
+
   void _route(int kind, int source, int destination, int wire, int now) {
+    final end = _endWire;
+    if (end != null) {
+      // Repeated headers cannot reopen the tail or move its deadline.
+      final delta = (wire - end) & 0xffffffff;
+      if (delta == 0 || delta >= 0x80000000) return;
+      _finishIncoming();
+    }
     if (kind != _kind ||
         destination != _target ||
         source <= 0 ||
@@ -292,7 +322,7 @@ class OpenTerminal extends DmrNetwork {
     if (!connected || stream <= 0) return false;
     final bool ok;
     if (flags == 0x21 && payload.length == 12 && _uplink == 0) {
-      _incoming = null;
+      _finishIncoming(notify: false);
       _uplink = stream;
       ok = _realtime(_voiceHeader, payload, 3);
     } else if (_uplink != stream) {
@@ -320,7 +350,7 @@ class OpenTerminal extends DmrNetwork {
     _clock.stop();
     _authenticated = false;
     _uplink = 0;
-    _incoming = null;
+    _finishIncoming(notify: _endWire != null);
   }
 }
 
@@ -345,6 +375,24 @@ class _Call {
     if (playing && newer(wire) && ((wire - _wire) & 0xffffffff) < 8) {
       _meta.add(wire);
     }
+  }
+
+  bool missingBefore(int end) {
+    if (_holes.isNotEmpty) return true;
+    final distance = (end - _wire) & 0xffffffff;
+    if (distance >= 8) return false;
+    for (int i = 1; i < distance; i++) {
+      if (!_meta.contains((_wire + i) & 0xffffffff)) return true;
+    }
+    return false;
+  }
+
+  bool inTail(int wire, int end) {
+    if (_holes.containsKey(wire)) return true;
+    final distance = (end - _wire) & 0xffffffff;
+    return distance < 8 &&
+        newer(wire) &&
+        ((wire - _wire) & 0xffffffff) < distance;
   }
 
   int? audioSequence(int wire, int now) {

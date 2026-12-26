@@ -7,8 +7,14 @@ import '../controller.dart';
 const numbers = [FontFeature.tabularFigures()];
 const radius = BorderRadius.all(Radius.circular(22));
 
-class InkSet {
-  InkSet(this.dark);
+class InkSet extends ThemeExtension<InkSet> {
+  const InkSet(this.dark);
+  bool get genderfluid => false;
+  @override
+  InkSet copyWith() => this;
+  @override
+  InkSet lerp(InkSet? other, double t) => t < .5 ? this : other ?? this;
+
   final bool dark;
   Color get paper => dark ? const Color(0xff251920) : const Color(0xfffff7fa);
   Color get surface => dark ? const Color(0xff32242f) : Colors.white;
@@ -22,14 +28,45 @@ class InkSet {
   Color get danger => dark ? const Color(0xffffbdaf) : const Color(0xffa12926);
 }
 
+class _GenderfluidInk extends InkSet {
+  const _GenderfluidInk() : super(true);
+  @override
+  bool get genderfluid => true;
+  @override
+  Color get paper => Colors.black;
+  @override
+  Color get surface => const Color(0xff15152c);
+  @override
+  Color get ink => Colors.white;
+  @override
+  Color get soft => const Color(0xffcbc9ed);
+  @override
+  Color get brand => const Color(0xffff75a2);
+  @override
+  Color get onBrand => const Color(0xff210614);
+  @override
+  Color get tint => const Color(0xff301641);
+  @override
+  Color get contour => const Color(0xff665785);
+  @override
+  Color get ok => const Color(0xffa3b4ff);
+}
+
 extension Pigment on BuildContext {
-  InkSet get colors => InkSet(Theme.of(this).brightness == Brightness.dark);
+  InkSet get colors {
+    final theme = Theme.of(this);
+    return theme.extension<InkSet>() ??
+        InkSet(theme.brightness == Brightness.dark);
+  }
+
   bool get big => MediaQuery.textScalerOf(this).scale(16) > 20;
   bool get narrow => MediaQuery.sizeOf(this).width < 360 || big;
 }
 
-ThemeData makeTheme(Brightness brightness) {
-  final c = InkSet(brightness == Brightness.dark);
+ThemeData makeTheme(Brightness brightness, {bool genderfluid = false}) {
+  final c = genderfluid && brightness == Brightness.dark
+      ? const _GenderfluidInk()
+      : InkSet(brightness == Brightness.dark);
   final scheme =
       ColorScheme.fromSeed(seedColor: c.brand, brightness: brightness).copyWith(
         primary: c.brand,
@@ -45,6 +82,7 @@ ThemeData makeTheme(Brightness brightness) {
   final base = ThemeData(useMaterial3: true, colorScheme: scheme);
   final text = base.textTheme.apply(bodyColor: c.ink, displayColor: c.ink);
   return base.copyWith(
+    extensions: [c],
     scaffoldBackgroundColor: c.paper,
     dividerColor: c.contour,
     canvasColor: c.surface,

@@ -21,6 +21,7 @@ class VoiceBridge {
     required this.toNetwork,
     required this.changed,
     required this.failure,
+    this.radioRecoversLoss = false,
     bool timed = true,
   }) : codec = DmrBursts(
          source: account.id,
@@ -38,6 +39,7 @@ class VoiceBridge {
   }
   final RadioAccount account;
   final ToDevice toRadio;
+  final bool radioRecoversLoss;
   final ToMaster toNetwork;
   final DmrBursts codec;
   final void Function() changed;
@@ -61,6 +63,8 @@ class VoiceBridge {
   static const _period = 60, _returnReserve = 300, _micReserve = 190;
   static const _window = 12;
   int? _stopAfter;
+  int _closeUntil = 0;
+  bool _speechBefore = false;
   int _writing = 0;
   int losses = 0, sent = 0, received = 0;
   int get delivered => sent + received;
@@ -80,6 +84,8 @@ class VoiceBridge {
     _closing = false;
     _sent = 0;
     _stopAfter = null;
+    _closeUntil = 0;
+    _speechBefore = false;
     _next = next;
     _queue.clear();
     state = mode;
@@ -87,9 +93,23 @@ class VoiceBridge {
   }
 
   void _accept(int seq, Uint8List audio) {
-    if (_closing || audio.length != 27) return;
+    if (audio.length != 27) return;
     final offset = (seq - _next) & 255;
     if (offset > 127 || _queue.containsKey(seq)) return;
+    // A UDP terminator can overtake voice that's still inside our window.
+    // Only accept holes in this call, strictly before its original end.
+    if (_closing) {
+      if (state != TalkState.receiving ||
+          (_queue.isEmpty && _now >= _closeUntil) ||
+          offset >= _window ||
+          offset >= ((_stopAfter! - _next) & 255)) {
+        return;
+      }
+      if (!_started && _queue.isEmpty) _due = _now + _period;
+      _queue[seq] = audio;
+      _last = _now;
+      return;
+    }
     if (!_started && _queue.isEmpty) {
       _due = state == TalkState.sending
           ? max(_start + 320, _now + _micReserve)
@@ -98,6 +118,7 @@ class VoiceBridge {
     if (offset >= _window) {
       // Avoid ever replaying speech seconds late after a stalled link.
       losses += offset;
+      _speechBefore = false;
       _queue.clear();
       _next = seq;
       _due = _now + (_started ? 0 : _period);
@@ -137,6 +158,7 @@ class VoiceBridge {
       );
     }
     if (f.stream != _stream || f.source != _rxSource) return;
+    if (_closing && !f.voice) return;
     if (f.header && _queue.isEmpty && !_started) {
       if (((f.seq + 1 - _next) & 255) < 8) _next = (f.seq + 1) & 255;
       return;
@@ -152,8 +174,12 @@ class VoiceBridge {
   void _finish(int after) {
     _closing = true;
     _stopAfter = after;
+    final left = (after - _next) & 255;
+    if (state == TalkState.receiving && left > 0 && left <= _window) {
+      _closeUntil = _now + _period;
+    }
     if (_queue.isEmpty) {
-      _end();
+      if (_closeUntil <= _now) _end();
     } else if (!_started) {
       // A complete short call already has all its audio available.
       _due = min(_due, _now + _period);
@@ -191,6 +217,10 @@ class VoiceBridge {
       _end();
       return;
     }
+    if (!_started && _closing && _queue.isEmpty) {
+      if (_next == _stopAfter || _now >= _closeUntil) _end();
+      return;
+    }
     if (!_started) {
       // Require both the physical PTT and a matching voice block. Put
       // the header just ahead of the first block, even on a slow link.
@@ -209,13 +239,29 @@ class VoiceBridge {
       return;
     }
     if (_now < _due) return;
-    if (_stopAfter == _next && _closing || _queue.isEmpty && _closing) {
+    if (_closing &&
+        (_stopAfter == _next || (_queue.isEmpty && _now >= _closeUntil))) {
       _end();
       return;
     }
     if (_queue.isEmpty) return;
-    final block = _queue.remove(_next);
-    if (block == null) losses++;
+    var block = _queue.remove(_next);
+    var step = 1;
+    if (block == null) {
+      losses++;
+      final after = (_next + 1) & 255;
+      // Firmware 1.50e fills one missing 60 ms packet. Present the next
+      // packet in this slot, with its true sequence, to give the decoder
+      // time for its repair window. Never alter the microphone uplink.
+      if (state == TalkState.receiving &&
+          radioRecoversLoss &&
+          _speechBefore &&
+          _stopAfter != after &&
+          _queue.containsKey(after)) {
+        step = 2;
+        block = _queue.remove(after);
+      }
+    }
     final voice = block ?? DmrBursts.silentVoice();
     if (state == TalkState.sending) {
       sent++;
@@ -227,14 +273,22 @@ class VoiceBridge {
       );
     } else {
       received++;
-      _play(Op.play, _sent, voice);
+      _play(Op.play, _sent + step - 1, voice);
+      _speechBefore = block != null && _endsInSpeech(voice);
     }
-    _sent++;
-    _next = (_next + 1) & 255;
+    _sent += step;
+    _next = (_next + step) & 255;
     // Allow one coarse 16 ms scheduler tick of catch-up. Clamping this
     // to 52 ms continuously falls behind on a 15.625 ms platform clock.
-    _due = max(_now + 43, _due + _period);
+    _due = max(_now + 43, _due + _period) + (step - 1) * _period;
     if (_sent == 1 || _sent % 8 == 0) changed();
+  }
+
+  static bool _endsInSpeech(Uint8List audio) {
+    for (int i = 0; i < DmrBursts.silence.length; i++) {
+      if (audio[18 + i] != DmrBursts.silence[i]) return true;
+    }
+    return false;
   }
 
   void _end() {

@@ -192,6 +192,7 @@ bool portableBand(int hz) =>
 // the app version. An unrecognised build keeps the original channel rules.
 bool hasExtendedSplits(String? firmware) => _atLeast(firmware, 47, 't');
 bool hasSpectrum(String? firmware) => _atLeast(firmware, 50, 'd');
+bool hasDmrRecovery(String? firmware) => _atLeast(firmware, 50, 'e');
 bool _atLeast(String? firmware, int revision, String suffix) {
   final match = RegExp(
     r'^(\d+)\.(\d+)(?:([a-z])\d*)?$',
