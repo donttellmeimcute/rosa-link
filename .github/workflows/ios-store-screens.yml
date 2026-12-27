@@ -38,7 +38,7 @@ jobs:
           fi
           python3 - <<'PY'
           from pathlib import Path
-          s = Path('test/widgets_test.dart').read_text()
+          s = "import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;\n" + Path('test/widgets_test.dart').read_text()
           s = s.replace('Platform.environment.containsKey("ROSA_HD") ? 2 : 1', 'double.parse(Platform.environment["STORE_SCALE"]!)')
           s = s.replace("await screen(t, const Size(393, 852), 1);", """
               debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
