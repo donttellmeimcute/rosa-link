@@ -2,6 +2,10 @@
 
 Controla una Radtel RT-950 Pro por Bluetooth LE desde iPhone o Android. La app usa el protocolo de **Rosa Link** del firmware Rosa. Requiere una versión compatible de la radio, probada a partir de la 1.47r. Para voz DMR en módulos Bluetooth de 9600 baudios usa Rosa 1.47s o posterior. Las versiones anteriores pueden perder bloques al mantener el PTT. La aplicación no contiene firmware, perfiles ni credenciales.
 
+## Instalar en Android
+
+Abre [GitHub Releases](https://github.com/donttellmeimcute/rosa-link/releases/latest) en el teléfono y descarga el **APK de Rosa Link** en la sección de archivos. El APK universal admite Android 7.0 o posterior con Bluetooth LE. Cada versión incluye un archivo `.sha256` para comprobar la descarga. La huella SHA-256 del certificado de firma está en [tool/android_cert.sha256](tool/android_cert.sha256).
+
 ## Primer enlace
 
 1. Enciende la radio y pulsa **\* → 0**. Espera a que aparezca «Buscando».
@@ -88,6 +92,16 @@ flutter run
 Las pruebas incluyen la comparación de 128 ráfagas DMR con vectores de referencia, servidores locales de ODTP y Homebrew, eco y grupos, sesiones de enlace simuladas, edición con confirmación, imágenes SSTV y tamaños de pantalla variados. Usan datos ficticios. Las pruebas de banco no garantizan acceso a una cuenta o un servidor en particular. No publiques perfiles, direcciones de dispositivos, credenciales ni fotos personales en incidencias.
 
 Para iOS se compila en el flujo manual de GitHub Actions con Xcode 26. La firma y la entrega a TestFlight se hacen por separado. Para Android, una compilación de distribución puede usar un almacén local con alias `rosa-link` a través de las variables `ROSA_ANDROID_KEYSTORE` y `ROSA_ANDROID_PASSWORD`. Mantén todo el material de firma fuera del repositorio.
+
+### Publicar el APK en Releases
+
+El flujo manual **Rosa Link Android** compila la revisión de `main` indicada en GitHub, ejecuta las pruebas y entrega un archivo temporal sin firmar. La firma se hace en el equipo del responsable de la distribución. La clave privada permanece fuera de GitHub.
+
+1. Actualiza la versión y el número de compilación de `pubspec.yaml` y sube los cambios a `main`. Cada APK publicado debe usar un número de compilación mayor.
+2. Prepara Python 3.10 o posterior, Git, GitHub CLI autenticado, Java 17 y Android Build Tools 36.0.0. Define `JAVA_HOME` y `ANDROID_BUILD_TOOLS`, este último con la carpeta que contiene `aapt` y `zipalign`. Carga las dos variables de firma indicadas arriba desde un almacén local seguro.
+3. En una copia limpia de `main`, ejecuta `python tool/publish_android.py --publish notas.md` con las notas de la versión. El comando espera a que finalice el flujo, valida la revisión, el paquete, las arquitecturas y la firma. Después carga el APK y la suma SHA-256 en un borrador y comprueba ambos archivos antes de publicarlo como `vVERSIÓN-NÚMERO`.
+
+Para generar solo los archivos locales en `build/release`, omite `--publish notas.md`. Si el flujo ya terminó, indica el número de ejecución, por ejemplo `python tool/publish_android.py 123456 --publish notas.md`. Conserva una copia segura del almacén de firma para que las actualizaciones futuras usen el mismo certificado.
 
 ## Licencia y créditos
 

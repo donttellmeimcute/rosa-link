@@ -1,0 +1,61 @@
+name: Rosa Link Android
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: true
+      FLUTTER_SUPPRESS_ANALYTICS: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Preparar Flutter y Java
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch 3.44.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = 924134a44c189315be2148659913dda1671cbe99
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics --jdk-dir "$JAVA_HOME_17_X64"
+          "$RUNNER_TEMP/flutter/bin/flutter" precache --android
+      - name: Verificar dependencias y ejecutar pruebas
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub -r expanded
+      - name: Compilar un APK universal sin la clave de distribución
+        run: |
+          set -euo pipefail
+          flutter build apk --release --no-pub
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          "$SDK/zipalign" -c -P 16 4 "$APK"
+          "$SDK/aapt" dump badging "$APK" > "$RUNNER_TEMP/manifest.txt"
+          grep "^package: name='com.donttellmeimcute.rosalink'" "$RUNNER_TEMP/manifest.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            unzip -tq "$APK" "lib/$ABI/libapp.so"
+            unzip -tq "$APK" "lib/$ABI/libflutter.so"
+          done
+          cp "$APK" RosaLink-unsigned.apk
+          sha256sum RosaLink-unsigned.apk > RosaLink-unsigned.apk.sha256
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rosa-android-${{ github.run_id }}
+          path: |
+            RosaLink-unsigned.apk
+            RosaLink-unsigned.apk.sha256
+            revision.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 4
