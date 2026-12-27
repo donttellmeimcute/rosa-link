@@ -38,11 +38,29 @@ jobs:
           fi
           python3 - <<'PY'
           from pathlib import Path
-          s = "import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;\n" + Path('test/widgets_test.dart').read_text()
+          s = Path('test/widgets_test.dart').read_text()
+          s = s.replace("'Segoe UI',", "'Segoe UI', 'CupertinoSystemText', 'CupertinoSystemDisplay', '.AppleSystemUIFont', 'SF Pro Display', 'SF Pro Text',")
+          for title in ['search, link, tune', 'Waterfall modal']:
+              start = s.index("testWidgets('"+title)
+              end = s.index("\n  });", start)
+              s = s[:end]+"\n  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));"+s[end+6:]
+          s = s.replace("await t.ensureVisible(edit);", """if (edit.evaluate().isEmpty) {
+              await t.scrollUntilVisible(edit, 130, scrollable: find.byType(Scrollable).first, maxScrolls: 8);
+              await t.pumpAndSettle();
+              }
+              await t.ensureVisible(edit);""")
+          s = s.replace("await tap(t, 'RT-950 Pro');", """p.approve = false;
+              await t.tap(find.text('RT-950 Pro').last);
+              await t.pump();
+              await t.pump(const Duration(milliseconds: 300));
+              await frame(t,'01-Code');
+              p.approve = true;
+              await t.pump(const Duration(milliseconds: 450));
+              await t.pumpAndSettle();""")
+          s = s.replace("await t.ensureVisible(find.byTooltip('Subir un paso'));", "await frame(t, '03-Before'); await t.ensureVisible(find.byTooltip('Subir un paso'));")
+          s = s.replace('392,400','145,500').replace('392400000','145500000').replace('392412500','145512500')
           s = s.replace('Platform.environment.containsKey("ROSA_HD") ? 2 : 1', 'double.parse(Platform.environment["STORE_SCALE"]!)')
           s = s.replace("await screen(t, const Size(393, 852), 1);", """
-              debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-              addTearDown(() => debugDefaultTargetPlatformOverride = null);
               final tablet = Platform.environment['STORE_SCALE'] == '2';
               await screen(t, tablet ? const Size(1032, 1376) : const Size(393, 852), 1);
               final pad = FakeViewPadding(top: tablet ? 24 : 59, bottom: tablet ? 20 : 34);
@@ -52,7 +70,7 @@ jobs:
           """)
           s = s.replace('final p = BenchPipe(), app = demo(p);', "final p = BenchPipe()..firmware = '1.50e'; final app = demo(p);")
           s = s.replace("await tap(t, 'Buscar por Bluetooth');", "await tap(t, 'Buscar por Bluetooth'); await frame(t, '01-Search');")
-          s = s.replace("await tap(t, '25 kHz');", """for (int i=0; i<28; i++) { await t.pump(const Duration(milliseconds: 100)); }
+          s = s.replace("await tap(t, '25 kHz');", """for (int i=0; i<200; i++) { await t.pump(const Duration(milliseconds: 100)); }
               await frame(t, '03-Cascada');
               await tap(t, '25 kHz');""")
           s = s.replace("await tap(t, 'Eco');", "await frame(t, '05-Edit'); await tap(t, 'Eco');")
@@ -60,6 +78,7 @@ jobs:
           Path('test/store_test.dart').write_text(s)
           PY
           status=0
+          grep -E "CupertinoSystem|fontFamily: '." "$FLUTTER_ROOT/packages/flutter/lib/src/material/typography.dart" | sort -u | head -15 || true
           for device in iphone ipad; do
             export ROSA_SCREENSHOTS="$PWD/store/$device"
             if [[ "$device" == iphone ]]; then export STORE_SCALE=3; else export STORE_SCALE=2; fi
