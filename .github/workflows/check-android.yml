@@ -1,0 +1,40 @@
+name: Comprobar el APK publicado
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 36]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Descargar la última versión de Android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
+          apk="RosaLink-${tag#v}.apk"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --pattern "$apk.sha256"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+      - name: Verificar la firma, instalar y abrir dos veces
+        run: bash tool/check_android_release.sh "${{ matrix.api }}"
+      - name: Guardar la pantalla de inicio del emulador
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rosa-android-api-${{ matrix.api }}
+          path: smoke/*.png
+          if-no-files-found: warn
+          retention-days: 4
