@@ -1,0 +1,83 @@
+name: Rosa Link iOS screenshots
+on:
+  push:
+    branches: ['app-store/screenshots-ios-11']
+    paths: ['.github/workflows/ios-store-screens.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CI: true
+      FLUTTER_SUPPRESS_ANALYTICS: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: b083fad17adc0621349bbe800b04e6baae7a1d55
+      - name: Use the Flutter SDK from the iOS build
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch 3.44.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = 924134a44c189315be2148659913dda1671cbe99
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
+          "$RUNNER_TEMP/flutter/bin/flutter" pub get --enforce-lockfile
+      - name: Capture the app with its test radio and Spanish locale
+        run: |
+          set -euo pipefail
+          mkdir -p store/iphone store/ipad
+          fontdir="$FLUTTER_ROOT/bin/cache/artifacts/material_fonts"
+          if [[ ! -f "$fontdir/Roboto-Regular.ttf" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y fonts-roboto-unhinted
+            export ROSA_FONT="$(fc-match -f '%{file}' Roboto);$(fc-match -f '%{file}' 'Roboto:style=Bold')"
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('test/widgets_test.dart').read_text()
+          s = s.replace('Platform.environment.containsKey("ROSA_HD") ? 2 : 1', 'double.parse(Platform.environment["STORE_SCALE"]!)')
+          s = s.replace("await screen(t, const Size(393, 852), 1);", """
+              debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+              addTearDown(() => debugDefaultTargetPlatformOverride = null);
+              final tablet = Platform.environment['STORE_SCALE'] == '2';
+              await screen(t, tablet ? const Size(1032, 1376) : const Size(393, 852), 1);
+              final pad = FakeViewPadding(top: tablet ? 24 : 59, bottom: tablet ? 20 : 34);
+              t.view.padding = pad;
+              t.view.viewPadding = pad;
+              addTearDown(() { t.view.resetPadding(); t.view.resetViewPadding(); });
+          """)
+          s = s.replace('final p = BenchPipe(), app = demo(p);', "final p = BenchPipe()..firmware = '1.50e'; final app = demo(p);")
+          s = s.replace("await tap(t, 'Buscar por Bluetooth');", "await tap(t, 'Buscar por Bluetooth'); await frame(t, '01-Search');")
+          s = s.replace("await tap(t, '25 kHz');", """for (int i=0; i<28; i++) { await t.pump(const Duration(milliseconds: 100)); }
+              await frame(t, '03-Cascada');
+              await tap(t, '25 kHz');""")
+          s = s.replace("await tap(t, 'Eco');", "await frame(t, '05-Edit'); await tap(t, 'Eco');")
+          s = s.replace("await tap(t, 'Frecuencia y modo');", "await tap(t, 'Frecuencia y modo'); await frame(t, '03-Tune');")
+          Path('test/store_test.dart').write_text(s)
+          PY
+          status=0
+          for device in iphone ipad; do
+            export ROSA_SCREENSHOTS="$PWD/store/$device"
+            if [[ "$device" == iphone ]]; then export STORE_SCALE=3; else export STORE_SCALE=2; fi
+            flutter test --no-pub test/store_test.dart -r expanded --name 'search, link, tune|Waterfall modal' || status=1
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          for file in sorted(Path("store").glob("*/*.png")):
+              w,h=struct.unpack(">II", file.read_bytes()[16:24])
+              print(file, w, h)
+              assert (w,h) == ((1179,2556) if file.parent.name=='iphone' else (2064,2752))
+          PY
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Rosa-Link-11-screenshots
+          path: store/
+          if-no-files-found: error
+          retention-days: 5
