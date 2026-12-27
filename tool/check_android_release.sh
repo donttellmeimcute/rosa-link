@@ -26,22 +26,32 @@ if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
 sdkmanager --install emulator "$image" > "$RUNNER_TEMP/sdk.log"
-echo no | avdmanager create avd --name RosaCheck --package "$image" --device pixel_2 --force
-"$ANDROID_HOME/emulator/emulator" -avd RosaCheck -port 5554 -accel on -no-snapshot \
+# Keep the manager and the emulator on the same disposable AVD directory.
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+folder="$ANDROID_AVD_HOME/rosacheck.avd"
+echo no | avdmanager create avd --name rosacheck --package "$image" --device pixel_2 --path "$folder" --force
+test -s "$folder/config.ini"
+if [[ ! -s "$ANDROID_AVD_HOME/rosacheck.ini" ]]; then
+  printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$folder" "$1" > "$ANDROID_AVD_HOME/rosacheck.ini"
+fi
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx rosacheck
+adb start-server
+"$ANDROID_HOME/emulator/emulator" -avd rosacheck -port 5554 -accel on -no-snapshot \
   -no-boot-anim -no-window -gpu swiftshader -no-audio -camera-front none -camera-back none \
   > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
 finish() {
   if [[ "$?" -ne 0 ]]; then
     tail -40 "$RUNNER_TEMP/avd.log" || true
-    timeout 12 adb logcat -b crash -d -t 40 || true
+    timeout 5 adb logcat -b crash -d -t 40 || true
   fi
   timeout 12 adb emu kill || true
 }
 trap finish EXIT
-timeout 130 adb wait-for-device
 for i in {1..120}; do
-  kill -0 "$pid"
+  kill -0 "$pid" || exit 1
+  if ! timeout 4 adb wait-for-device; then continue; fi
   if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
   sleep 2
 done
